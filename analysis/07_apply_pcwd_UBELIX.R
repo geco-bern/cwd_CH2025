@@ -14,6 +14,10 @@
 #   snow = pr on days with tas < temp_snow, cwd::simulate_snow() -> liquid_to_soil
 #   wbal = liquid_to_soil - PET
 #   PCWD = cwd::cwd(wbal), reset once the deficit drops thresh_reset mm below the event peak
+# outputs per model chain and period (both outputs of cwd::cwd()):
+#   grid_ch_pcwd_<model>_<period>.nc          daily deficit ($df$deficit)
+#   grid_ch_pcwd_events_<model>_<period>.rds  event table ($inst), one row per event, with the
+#                                             LV95 cell centre (E, N); dates in placeholder years 0001-0030
 # only cells with tas, pr, Rn and elevation are computed, all others stay NA
 # one array task per model chain and period; finished files are skipped, so resubmit after a timeout
 
@@ -41,8 +45,9 @@ out_dir  <- here("data", "pcwd")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 out_file <- file.path(out_dir, sprintf("grid_ch_pcwd_%s_%s.nc", model, period))
 tmp_file <- paste0(out_file, ".tmp")              # renamed to out_file once complete
+ev_file  <- file.path(out_dir, sprintf("grid_ch_pcwd_events_%s_%s.rds", model, period))
 
-if (file.exists(out_file)) {
+if (file.exists(out_file) && file.exists(ev_file)) {
   message("Already done: ", out_file)
   quit(save = "no")
 }
@@ -74,18 +79,21 @@ calc_patm <- function(elv)
   101325 * (1 - 0.0065 * elv / 298.15)^(9.80665 * 28.963e-3 / (8.31446262 * 0.0065))
 
 # PCWD of one cell (vectors of 10950 days)
+# returns both outputs of cwd::cwd(): the daily deficit and the event table
 pcwd_cell <- function(tas, pr, pet) {
   d <- data.frame(date = dates, tas = tas,
                   rain = ifelse(tas < temp_snow, 0, pr),
                   snow = ifelse(tas < temp_snow, pr, 0))
   d <- cwd::simulate_snow(d, varnam_temp = "tas", varnam_prec = "rain", varnam_snow = "snow")
   d$wbal <- d$liquid_to_soil - pet
-  cwd::cwd(d, varname_wbal = "wbal", varname_date = "date",
-           thresh_drop = 0, thresh_reset_absolute = thresh_reset)$df$deficit
+  out <- cwd::cwd(d, varname_wbal = "wbal", varname_date = "date",
+                  thresh_drop = 0, thresh_reset_absolute = thresh_reset)
+  list(deficit = out$df$deficit, inst = out$inst)
 }
 
 # PCWD for one block of rows
-# returns a matrix: cells of the block x days (NA outside the domain)
+# returns a list: pcwd   = matrix of cells of the block x days (NA outside the domain)
+#                 events = event tables of all cells of the block (NULL if there are none)
 process_block <- function(s) {
   n <- min(block_rows, nrow(r_tas) - s + 1)
   v <- lapply(list(tas = r_tas, pr = r_pr, rn = r_rn), function(r) {
@@ -99,7 +107,7 @@ process_block <- function(s) {
   # domain: all inputs present on every day
   idx <- which(rowSums(is.na(v$tas)) == 0 & rowSums(is.na(v$pr)) == 0 &
                rowSums(is.na(v$rn)) == 0 & !is.na(elv_vals[cell_id]))
-  if (length(idx) == 0) return(pcwd_blk)
+  if (length(idx) == 0) return(list(pcwd = pcwd_blk, events = NULL))
 
   # PET for all cells at once (cwd::pet returns mm per second -> x 86400 = mm per day)
   patm <- matrix(calc_patm(elv_vals[cell_id[idx]]), nrow = length(idx), ncol = n_days)
@@ -110,18 +118,30 @@ process_block <- function(s) {
   # snow and PCWD cell by cell, split over the cores
   res <- mclapply(seq_along(idx), function(i)
     pcwd_cell(v$tas[idx[i], ], v$pr[idx[i], ], pet[i, ]), mc.cores = n_cores)
-  stopifnot(vapply(res, is.numeric, NA))          # a failed worker returns an error object
+  stopifnot(vapply(res, is.list, NA))             # a failed worker returns an error object
 
-  pcwd_blk[idx, ] <- do.call(rbind, res)
-  pcwd_blk
+  pcwd_blk[idx, ] <- do.call(rbind, lapply(res, `[[`, "deficit"))
+
+  # event tables, each row tagged with the cell centre (terra cell order: row 1 = north)
+  row    <- (cell_id[idx] - 1) %/% ncol(r_tas) + 1
+  col    <- (cell_id[idx] - 1) %%  ncol(r_tas) + 1
+  events <- dplyr::bind_rows(lapply(seq_along(idx), function(i) {
+    inst <- res[[i]]$inst
+    if (nrow(inst) == 0) return(NULL)
+    data.frame(E = as.integer(E_vals[col[i]]), N = as.integer(rev(N_vals)[row[i]]), inst)
+  }))
+
+  list(pcwd = pcwd_blk, events = events)
 }
 
 # Create the PCWD NetCDF file
+pcwd_method <- sprintf("cwd::cwd(), thresh_reset_absolute %g mm, thresh_drop 0; wbal = liquid_to_soil (cwd::simulate_snow, snow below %g deg C) - PET (cwd::pet, Priestley-Taylor with simulated Rn and patm from elevation)",
+                       thresh_reset, temp_snow)
 create_nc(tmp_file, "pcwd", "mm", "Daily potential cumulative water deficit", dim_time,
           lon = lon, lat = lat,
           chunks   = c(length(E_vals), block_rows, 365),   # one chunk = one block of rows x one year
-          var_atts = list(method = sprintf("cwd::cwd(), thresh_reset_absolute %g mm, thresh_drop 0; wbal = liquid_to_soil (cwd::simulate_snow, snow below %g deg C) - PET (cwd::pet, Priestley-Taylor with simulated Rn and patm from elevation)",
-                                           thresh_reset, temp_snow)),
+          var_atts = list(method = pcwd_method,
+                          events = basename(ev_file)),
           glob_atts = list(title      = "Daily potential cumulative water deficit from Climate CH2025 DAILY-GRIDDED (tas, pr) and simulated net radiation",
                            GWL        = toupper(period),
                            modelchain = toupper(model),
@@ -129,9 +149,24 @@ create_nc(tmp_file, "pcwd", "mm", "Daily potential cumulative water deficit", di
           source = "analysis/07_ubelix_apply_pcwd_CH2025.R")
 
 # Run over all blocks (blocks without data stay NA)
+events <- list()
 for (s in seq(1, nrow(r_tas), by = block_rows)) {
   message("block starting at row ", s, " (", Sys.time(), ")")
-  write_block(tmp_file, "pcwd", process_block(s), s)
+  blk <- process_block(s)
+  write_block(tmp_file, "pcwd", blk$pcwd, s)
+  events[[length(events) + 1]] <- blk$events
 }
+
+# Event table: all columns of cwd::cwd()$inst, index columns stored as integers
+events <- dplyr::bind_rows(events)
+for (v in c("idx_start", "len", "iinst", "idx_max_deficit")) events[[v]] <- as.integer(events[[v]])
+attr(events, "units")      <- "E, N: m (LV95 cell centre); len: days; max_deficit: mm; idx_*: day index in the 10950-day series (1 = 0001-01-01)"
+attr(events, "method")     <- pcwd_method
+attr(events, "modelchain") <- toupper(model)
+attr(events, "GWL")        <- toupper(period)
+attr(events, "years")      <- "placeholder years 0001-0030 of the CH2025 365_day calendar, not calendar years"
+
+# event table first, NetCDF renamed last: an existing out_file means both outputs are complete
+saveRDS(events, ev_file)
 file.rename(tmp_file, out_file)
-message("Done: ", out_file)
+message("Done: ", out_file, " and ", ev_file, " (", nrow(events), " events)")
