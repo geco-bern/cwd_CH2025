@@ -9,125 +9,101 @@
 #SBATCH --mem-per-cpu=2G
 #SBATCH --output=ubelix_logs/simulate_Rn_%A_%a.log
 
-# applies the two-step random forest on the CH2025 daily grid:
+# Applies the two-step random forest on the CH2025 daily grid:
 # Tmin, Tmax, Prec, Rsw-cc, elevation -> Rg (step 1) -> Rn (step 2), written to one NetCDF file
-# one array task per model chain and period; finished files are skipped
+# One array task per model chain and period; finished files are skipped
 
 library(here)
 library(terra)
 library(ncdf4)
 library(ranger)
-source(here("R", "nc_grid_ch.R"))                
+source(here("R", "nc_grid_ch.R"))                 # grid layout, n_days, create_nc(), write_block()
 
 # Settings
-in_dir   <- here("data-raw", "CH2025", "DAILY_GRIDDED")
-block_rows <- 10                 # rows of the grid processed at once
+in_dir     <- here("data-raw", "CH2025", "DAILY_GRIDDED")
+out_dir    <- here("data", "netradiation_sim")
+dir_model  <- here("data", "radiation_models")
+block_rows <- 10                                  # rows of the grid processed at once
 n_threads  <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1"))
 
-# model chain and period of this array task, taken from the file names
+# Model chain and period of this array task, taken from the file names
 parts  <- strsplit(sub("\\.nc$", "", list.files(in_dir, pattern = "_tasmin_.*\\.nc$")), "_")
 task   <- parts[[as.integer(Sys.getenv("SLURM_ARRAY_TASK_ID", "1"))]]
 model  <- task[4]
 period <- task[5]
 
-out_dir  <- here("data", "netradiation_sim")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 out_file <- file.path(out_dir, sprintf("grid_ch_rn_%s_%s.nc", model, period))
 tmp_file <- paste0(out_file, ".tmp")              # renamed to out_file once complete
-rsw_file <- here("data", "rsw-cc", "meteoland_grid_ch_rswcc.nc")
-
 if (file.exists(out_file)) {
   message("Already done: ", out_file)
   quit(save = "no")
 }
 
-nc_path <- function(var)
-  file.path(in_dir, sprintf("ogd-climate-scenarios-ch2025-grid_ch_%s_%s_%s.nc",
-                              var, model, period))
-
-# Inputs: climate grids, Rsw-cc, elevation, models
-r_tasmin <- rast(nc_path("tasmin"))
-r_tasmax <- rast(nc_path("tasmax"))
-r_pr     <- rast(nc_path("pr"))
-r_rsw    <- rast(rsw_file)                        # 365 days, written with the layout of R/nc_grid_ch.R
-elv      <- rast(here("data", "elevation", "elevation_1k_grid.tif"))
-stopifnot(compareGeom(r_tasmin, r_tasmax), compareGeom(r_tasmin, r_pr),
-          compareGeom(r_tasmin, r_rsw, lyrs = FALSE), compareGeom(r_tasmin, elv),
-          nlyr(r_tasmin) == n_days)
-
-dir_model <- here("data", "radiation_models")
-rg_file   <- file.path(dir_model, paste0("rg_model_rf_", toupper(model), ".rds"))   # Rg model of this chain
-if (!file.exists(rg_file)) stop("No Rg model for model chain ", model, ": ", rg_file)
-rg_model  <- readRDS(rg_file)
-rn_model  <- readRDS(file.path(dir_model, "rn_model_rf.rds"))
-
-doy      <- rep(1:365, length.out = n_days)       # 365_day calendar
+# Inputs: climate grids and Rsw-cc (named as the model predictors), elevation, models
+nc_path <- function(var) {
+  file.path(in_dir, sprintf("ogd-climate-scenarios-ch2025-grid_ch_%s_%s_%s.nc", var, model, period))
+}
+r <- c(lapply(c(tasmin = "tasmin", tasmax = "tasmax", pr = "pr"), function(v) rast(nc_path(v))),
+       list(rsw_cc = rast(here("data", "rsw-cc", "meteoland_grid_ch_rswcc.nc"))))   # Rsw-cc: 365 days
+elv <- rast(here("data", "elevation", "elevation_1k_grid.tif"))
+stopifnot(sapply(c(r[-1], elv), function(x) compareGeom(r$tasmin, x)), nlyr(r$tasmin) == n_days)
 elv_vals <- values(elv)[, 1]                      # grid order, north to south
 
-nc_ll <- nc_open(nc_path("tasmin"))               # coordinates for the output file
-lon   <- ncvar_get(nc_ll, "lon")
-lat   <- ncvar_get(nc_ll, "lat")
-nc_close(nc_ll)
+rg_file <- file.path(dir_model, paste0("rg_model_rf_", toupper(model), ".rds"))   # Rg model of this chain
+if (!file.exists(rg_file)) stop("No Rg model for model chain ", model, ": ", rg_file)
+rg_model <- readRDS(rg_file)$model
+rn_model <- readRDS(file.path(dir_model, "rn_model_rf.rds"))$model
 
 # Two-step prediction for one block of rows
 # returns a matrix: cells of the block x days (NA outside Switzerland)
 process_block <- function(s) {
-  n <- min(block_rows, nrow(r_tasmin) - s + 1)
-
-  v <- lapply(list(tmin = r_tasmin, tmax = r_tasmax, pr = r_pr, rsw = r_rsw), function(r) {
-    readStart(r)
-    on.exit(readStop(r))
-    readValues(r, row = s, nrows = n, mat = TRUE)                # rsw: cells x 365
+  v <- lapply(r, function(x) {
+    readStart(x); on.exit(readStop(x))
+    readValues(x, row = s, nrows = min(block_rows, nrow(x) - s + 1), mat = TRUE)
   })
+  rn_blk <- matrix(NA_real_, nrow = nrow(v$tasmin), ncol = n_days)
+  idx    <- which(!is.na(v$tasmin[, 1]))          # cells with data
+  elev   <- rep(elv_vals[(s - 1) * ncol(r$tasmin) + idx], times = 365)
 
-  rn_blk <- matrix(NA_real_, nrow = nrow(v$tmin), ncol = n_days)
-  idx    <- which(!is.na(v$tmin[, 1]))            # cells with data
-  if (length(idx) == 0) return(rn_blk)
-
-  cell_id <- (s - 1) * ncol(r_tasmin) + idx       # cell numbers in the full grid
-
-  # one year (365 days) at a time to keep the data frame small
-  for (y in seq(1, n_days, by = 365)) {
-    days <- y:(y + 364)
-    d <- data.frame(tasmin = as.vector(v$tmin[idx, days]),
-                    tasmax = as.vector(v$tmax[idx, days]),
-                    pr     = as.vector(v$pr[idx, days]),
-                    rsw_cc = as.vector(v$rsw[idx, doy[days]]),
-                    elev   = rep(elv_vals[cell_id], times = 365))
+  # One year (365 days) at a time to keep the data frame small; every year starts on
+  # day 1 of the 365_day calendar, so the year's days match the 365 Rsw-cc layers
+  for (y in seq(0, n_days - 1, by = 365)) {
+    days <- y + 1:365
+    d  <- data.frame(lapply(v[c("tasmin", "tasmax", "pr")], function(m) as.vector(m[idx, days])),
+                     rsw_cc = as.vector(v$rsw_cc[idx, ]), elev = elev)
     ok <- complete.cases(d)
     d  <- d[ok, ]
-
-    # step 1: Rg with the model of this chain (clipped at 0, as in 05_model_Rn_UBELIX.R)
-    d$rg <- pmax(predict(rg_model$model, d, num.threads = n_threads)$predictions, 0)
-    # step 2: Rn (one model for all chains)
+    # Step 1: Rg with the model of this chain (clipped at 0, as in 05_model_Rn_UBELIX.R)
+    d$rg <- pmax(predict(rg_model, d, num.threads = n_threads)$predictions, 0)
+    # Step 2: Rn (one model for all chains)
     rn <- rep(NA_real_, length(ok))
-    rn[ok] <- predict(rn_model$model, d, num.threads = n_threads)$predictions
-
-    rn_blk[idx, days] <- matrix(rn, nrow = length(idx))
+    rn[ok] <- predict(rn_model, d, num.threads = n_threads)$predictions
+    rn_blk[idx, days] <- rn
   }
   rn_blk
 }
 
-# Create the Rn NetCDF file
+# Create the Rn NetCDF file, coordinates taken from the tasmin input
+nc_ll <- nc_open(nc_path("tasmin"))
 create_nc(tmp_file, "rn", "W m-2", "Daily mean net radiation", dim_time,
-          lon = lon, lat = lat,
+          lon = ncvar_get(nc_ll, "lon"), lat = ncvar_get(nc_ll, "lat"),
           chunks   = c(length(E_vals), block_rows, 365),   # one chunk = one block of rows x one year
           var_atts = list(standard_name = "surface_net_downward_radiative_flux",
-                          method = "Two-step random forest: Rg ~ Tmin + Tmax + Prec + Rsw-cc + elevation, one model per model chain (CH2025 DAILY_LOCAL), Rn ~ Rg + Tmin + Tmax + Prec + Rsw-cc, trained with observed Rg (SwissMetNet ALT, MAG, PAY, TAE)"),
+                          method = "Two-step random forest: Rg ~ Tmin + Tmax + Prec + Rsw-cc + elevation, one model per model chain (CH2025 DAILY_LOCAL), Rn ~ Rg + Tmin + Tmax + Prec + Rsw-cc, trained with the Rg simulated by each chain's Rg model on observed weather (SwissMetNet ALT, MAG, PAY, TAE)"),
           glob_atts = list(title                 = "Daily net radiation simulated from Climate CH2025 DAILY-GRIDDED (tasmin, tasmax, pr)",
                            GWL                   = toupper(period),
                            modelchain            = toupper(model),
                            frequency             = "day",
                            qm_calibration_period = "1991-2020",
                            CORDEX_domain         = "EUR11"),
-          source = "analysis/06_ubelix_simulate_Rn.R")
+          source = "analysis/06_simulate_Rn_UBELIX.R")
+nc_close(nc_ll)
 
-# Run over all blocks with cells with data
-starts     <- seq(1, nrow(r_tasmin), by = block_rows)
-hd         <- as.matrix(!is.na(r_tasmin[[1]]), wide = TRUE)
-n_by_block <- sapply(starts, function(s) sum(hd[s:min(s + block_rows - 1, nrow(hd)), ]))
-
-for (s in starts[n_by_block > 0]) {
+# Run over all blocks of rows with cells with data
+has_data <- rowSums(as.matrix(!is.na(r$tasmin[[1]]), wide = TRUE)) > 0   # per grid row
+for (s in seq(1, nrow(r$tasmin), by = block_rows)) {
+  if (!any(has_data[s:min(s + block_rows - 1, length(has_data))])) next
   message("block starting at row ", s, " (", Sys.time(), ")")
   write_block(tmp_file, "rn", process_block(s), s)
 }
