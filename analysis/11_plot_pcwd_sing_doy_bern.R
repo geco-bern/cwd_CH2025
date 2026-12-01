@@ -1,4 +1,4 @@
-# daily PCWD against day of year for the grid cell of Bern-Zollikofen, one GWL period of one model chain:
+# daily PCWD against day of year for the grid cell of Bern, one GWL period of one model chain:
 # one line per year, all years in grey except a few highlighted years in different colours
 # the plot is shown and saved to figures/
 
@@ -10,7 +10,7 @@ source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals,
 
 # ---- 1. Settings ----------------------------------------------------------
 model   <- "clmcom-cclm4-cccma"
-site    <- "Bern-Zollikofen"
+site    <- "Bern"
 site_E  <- 2601934                                # CH1903+ / LV95
 site_N  <- 1204410
 
