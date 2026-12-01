@@ -9,9 +9,11 @@
 #SBATCH --mem-per-cpu=8G
 #SBATCH --output=ubelix_logs/pcwd_annmax_%A_%a.log
 
-# annual maximum PCWD of every cell on the CH2025 1 km grid, following geco-bern/cwd_global
+# annual maximum PCWD of every cell on the CH2025 1 km grid
 # the grid is processed in blocks of rows, cells outside the domain stay NA
-# one array task per model chain and period; finished files are skipped, so resubmit after a timeout
+# one array task per model chain and period; finished files are skipped
+# outputs per model chain and period:
+#   grid_ch_pcwd_annmax_<model>_<period>.nc      annual maximum PCWD ($pcwd_annmax) 
 
 library(here)
 library(terra)
