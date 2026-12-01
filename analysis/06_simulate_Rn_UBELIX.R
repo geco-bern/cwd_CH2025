@@ -11,7 +11,7 @@
 
 # applies the two-step random forest on the CH2025 daily grid:
 # Tmin, Tmax, Prec, Rsw-cc, elevation -> Rg (step 1) -> Rn (step 2), written to one NetCDF file
-# one array task per model chain and period; finished files are skipped, so resubmit after a timeout
+# one array task per model chain and period; finished files are skipped
 
 library(here)
 library(terra)
