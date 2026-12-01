@@ -91,7 +91,7 @@ process_block <- function(s) {
     days <- y:(y + 364)
     d <- data.frame(tasmin = as.vector(v$tmin[idx, days]),
                     tasmax = as.vector(v$tmax[idx, days]),
-                    pr_t   = log1p(as.vector(v$pr[idx, days])),
+                    pr     = as.vector(v$pr[idx, days]),
                     rsw_cc = as.vector(v$rsw[idx, doy[days]]),
                     elev   = rep(elv_vals[cell_id], times = 365))
     ok <- complete.cases(d)
