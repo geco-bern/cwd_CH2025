@@ -1,8 +1,8 @@
-# run 04_simulate_Rn.R and 05_apply_pcwd_CH2025.R first (for every period)
+# run 06_simulate_Rn_UBELIX.R and 07_apply_pcwd_UBELIX.R first (for both periods of `model`)
 # monthly means of PCWD, net radiation, mean temperature and precipitation for the
 # grid cell of Bern-Zollikofen: one panel per variable, one light line per year
 # (all 30 years of each period) and a dark line for the 30-year mean per month;
-# reference period in blue, GWL in orange (as in plot_pcwd_doy_bern.R);
+# reference period in blue, GWL in orange (as in 12_plot_pcwd_ens_doy_bern.R);
 # the plot is shown and saved to figures/
 
 library(here)
