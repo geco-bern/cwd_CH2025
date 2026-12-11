@@ -1,11 +1,13 @@
 # daily PCWD against day of year for the grid cell of Bern-Zollikofen, model chain ensemble:
-#   1. per model chain: 30-year mean PCWD per day of year
-#   2. per period: ensemble mean over the model chains (line), interquartile range (dark band)
-#      and range min-max (light band) of the model chain means
+# shows what PCWD can occur in individual years: per period and day of year, all years of all
+# model chains are pooled (30 years x 26 chains = 780 values per day, 720 for GWL 3.0) and
+# summarised by their mean (line), interquartile range (dark band) and 5-95% quantile range
+# (light band); the bands contain both the variability from year to year and the spread
+# between the model chains
 # one figure per period (reference period and the four GWLs), all with the same y axis;
 # the GWL figures also show the ensemble mean of the reference period (dashed) for comparison;
 # one more figure with all periods stacked (reference on top, then GWL 1.5 to 3.0)
-# the 30-year means per model chain are saved to tables/, the figures to figures/
+# the daily PCWD per model chain and year at the site is saved to tables/, the figures to figures/
 
 library(here)
 library(ncdf4)
@@ -37,7 +39,7 @@ inv      <- data.frame(path = files, chain = parts[, 4], period = parts[, 5])
 inv      <- inv[inv$period %in% periods, ]
 print(table(inv$period))                          # 26 model chains per period (24 for GWL 3.0)
 
-# ---- 3. 30-year mean PCWD per day of year, per model chain and period ---------------
+# ---- 3. Daily PCWD at the site, per model chain and period (all 30 years) -----------
 iE <- which.min(abs(E_vals - site_E))             # E_vals, N_vals are cell centres
 iN <- which.min(abs(N_vals - site_N))
 n_years <- n_days / 365
@@ -47,8 +49,9 @@ read_cell <- function(i) {
   pcwd <- ncvar_get(nc, "pcwd", start = c(iE, iN, 1), count = c(1, 1, -1))
   nc_close(nc)
   stopifnot(length(pcwd) == n_days, !anyNA(pcwd))
-  data.frame(chain  = inv$chain[i], period = inv$period[i], doy = 1:365,
-             pcwd   = rowMeans(matrix(pcwd, nrow = 365, ncol = n_years)))   # 365_day calendar
+  data.frame(chain = inv$chain[i], period = inv$period[i],
+             year  = rep(1:n_years, each = 365), doy = rep(1:365, times = n_years),  # 365_day calendar
+             pcwd  = pcwd)
 }
 
 res <- mclapply(seq_len(nrow(inv)), read_cell, mc.cores = n_cores)
@@ -56,16 +59,19 @@ stopifnot(vapply(res, is.data.frame, NA))         # a failed worker returns an e
 chains <- do.call(rbind, res)
 
 dir.create(here("tables"), showWarnings = FALSE)
-write.csv(chains, here("tables", "pcwd_doy_bern_chains.csv"), row.names = FALSE)
+saveRDS(chains, here("tables", "pcwd_doy_bern_chain_years.rds"))   # ~1.4 million rows, too big for csv
 
-# ---- 4. Ensemble statistics over the model chains, per period and day of year -------
+# ---- 4. Statistics over all years of all model chains, per period and day of year ----
 ens <- do.call(rbind, lapply(split(chains, list(chains$period, chains$doy), drop = TRUE), function(x)
-  data.frame(period = x$period[1], doy = x$doy[1], n_chains = nrow(x),
-             mean = mean(x$pcwd), min = min(x$pcwd), max = max(x$pcwd),
+  data.frame(period = x$period[1], doy = x$doy[1],
+             n_chains = length(unique(x$chain)), n_values = nrow(x),
+             mean = mean(x$pcwd),
+             q05  = quantile(x$pcwd, 0.05, names = FALSE),
              q25  = quantile(x$pcwd, 0.25, names = FALSE),
-             q75  = quantile(x$pcwd, 0.75, names = FALSE))))
+             q75  = quantile(x$pcwd, 0.75, names = FALSE),
+             q95  = quantile(x$pcwd, 0.95, names = FALSE))))
 
-y_max  <- max(ens$max)                            # same y axis in all figures
+y_max  <- max(ens$q95)                            # same y axis in all figures
 ens_ref <- ens[ens$period == "ref91-20", ]
 
 # ---- 5. One figure per period -------------------------------------------------
@@ -78,7 +84,7 @@ for (per in periods) {
   col <- if (per == "ref91-20") col_ref else col_gwl
 
   p <- ggplot(e, aes(doy)) +
-    geom_ribbon(aes(ymin = min, ymax = max, fill = "Range of the model chains"), alpha = 0.25) +
+    geom_ribbon(aes(ymin = q05, ymax = q95, fill = "5-95% range"), alpha = 0.25) +
     geom_ribbon(aes(ymin = q25, ymax = q75, fill = "Interquartile range"), alpha = 0.45) +
     geom_line(aes(y = mean, colour = "Ensemble mean", linetype = "Ensemble mean"), linewidth = 1)
 
@@ -89,8 +95,8 @@ for (per in periods) {
   }
 
   p <- p +
-    scale_fill_manual(values = c("Range of the model chains" = col, "Interquartile range" = col),
-                      breaks = c("Interquartile range", "Range of the model chains"), name = NULL) +
+    scale_fill_manual(values = c("5-95% range" = col, "Interquartile range" = col),
+                      breaks = c("Interquartile range", "5-95% range"), name = NULL) +
     scale_colour_manual(values = c("Ensemble mean" = col, "Ensemble mean, reference 1991-2020" = col_ref),
                         name = NULL) +
     scale_linetype_manual(values = c("Ensemble mean" = "solid", "Ensemble mean, reference 1991-2020" = "dashed"),
@@ -101,8 +107,8 @@ for (per in periods) {
                        limits = c(1, 365), expand = expansion(add = 2)) +
     scale_y_continuous(limits = c(0, y_max * 1.05), expand = c(0, 0)) +
     labs(title    = sprintf("Daily PCWD at %s, %s", site, labels[per]),
-         subtitle = sprintf("30-year mean per day of year of %d model chains; grid cell E %d / N %d (LV95), deficit reset 50 mm below the event peak",
-                            e$n_chains[1], E_vals[iE], N_vals[iN]),
+         subtitle = sprintf("All %d years of %d model chains pooled (%d values per day); grid cell E %d / N %d (LV95), deficit reset 50 mm below the event peak",
+                            n_years, e$n_chains[1], e$n_values[1], E_vals[iE], N_vals[iN]),
          x = NULL, y = "PCWD (mm)") +
     theme_minimal(base_size = 11) +
     theme(panel.grid.minor   = element_blank(),
@@ -131,7 +137,7 @@ ref_lines <- do.call(rbind, lapply(setdiff(per_avail, "ref91-20"), function(per)
 ref_lines$panel <- factor(ref_lines$panel, levels = strip)
 
 p_all <- ggplot(ens, aes(doy)) +
-  geom_ribbon(aes(ymin = min, ymax = max, fill = col, alpha = "Range of the model chains")) +
+  geom_ribbon(aes(ymin = q05, ymax = q95, fill = col, alpha = "5-95% range")) +
   geom_ribbon(aes(ymin = q25, ymax = q75, fill = col, alpha = "Interquartile range")) +
   geom_line(aes(y = mean, colour = col, linetype = "Ensemble mean"), linewidth = 0.8) +
   geom_line(data = ref_lines, aes(y = mean, linetype = "Ensemble mean, reference 1991-2020"),
@@ -139,7 +145,7 @@ p_all <- ggplot(ens, aes(doy)) +
   facet_wrap(~panel, ncol = 1) +
   scale_fill_identity() +
   scale_colour_identity() +
-  scale_alpha_manual(values = c("Interquartile range" = 0.45, "Range of the model chains" = 0.25),
+  scale_alpha_manual(values = c("Interquartile range" = 0.45, "5-95% range" = 0.25),
                      name = NULL) +
   scale_linetype_manual(values = c("Ensemble mean" = "solid", "Ensemble mean, reference 1991-2020" = "dashed"),
                         name = NULL) +
@@ -149,8 +155,8 @@ p_all <- ggplot(ens, aes(doy)) +
                      limits = c(1, 365), expand = expansion(add = 2)) +
   scale_y_continuous(limits = c(0, y_max * 1.05), expand = c(0, 0)) +
   labs(title    = sprintf("Daily PCWD at %s, model chain ensemble", site),
-       subtitle = sprintf("30-year mean per day of year; grid cell E %d / N %d (LV95), deficit reset 50 mm below the event peak",
-                          E_vals[iE], N_vals[iN]),
+       subtitle = sprintf("All %d years of all model chains pooled per day of year; grid cell E %d / N %d (LV95), deficit reset 50 mm below the event peak",
+                          n_years, E_vals[iE], N_vals[iN]),
        x = NULL, y = "PCWD (mm)") +
   theme_minimal(base_size = 11) +
   theme(panel.grid.minor   = element_blank(),
