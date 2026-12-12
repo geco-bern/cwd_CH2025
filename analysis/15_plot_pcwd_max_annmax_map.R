@@ -1,7 +1,7 @@
 # run 08_get_pcwd_annmax_UBELIX.R first to create the annual maximum PCWD grids
-# maps of the mean annual maximum PCWD per grid cell, ensemble mean over all model chains
-# (same layout as 93_plot_pcwd_mean_map.R, but annual only: one panel per period, one row)
-#   1. per file (model chain x period): mean of the annual maximum PCWD over the 30 years, per cell
+# maps of the maximum annual maximum PCWD per grid cell, ensemble mean over all model chains
+# (same as 14_plot_pcwd_mean_annmax_map.R, but the largest instead of the mean annual maximum)
+#   1. per file (model chain x period): largest annual maximum PCWD of the 30 years, per cell
 #   2. per period: mean over the model chains, per cell
 # one shared binned colour scale, the same as in 93 (R/pcwd_colours.R); the figure is saved to figures/
 
@@ -12,21 +12,21 @@ source(here("R", "pcwd_colours.R"))               # pcwd_bin(), scale_fill_pcwd(
 periods <- c("ref91-20" = "Reference\n1991-2020", "gwl1.5" = "GWL 1.5 °C", "gwl2.0" = "GWL 2.0 °C",
              "gwl2.5" = "GWL 2.5 °C", "gwl3.0" = "GWL 3.0 °C")
 
-# ---- 1. Ensemble mean maps (one value per cell and period) -------------------------
+# ---- 1. Ensemble mean of the maximum maps (one value per cell and period) -------------
 files <- list.files(here("data", "pcwd_annmax"), pattern = "^grid_ch_pcwd_annmax_.*\\.nc$", full.names = TRUE)
 per   <- sapply(strsplit(sub("\\.nc$", "", basename(files)), "_"), `[`, 6)
 files <- files[per %in% names(periods)]; per <- per[per %in% names(periods)]
 if (length(files) == 0) stop("No annual maximum files in ", here("data", "pcwd_annmax"))
 print(table(per))                                 # 26 model chains per period (24 for GWL 3.0)
 
-# mean annual maximum over the 30 years per cell of one file (the files are small, so read at once);
+# largest annual maximum of the 30 years per cell of one file (the files are small, so read at once);
 # cells outside the domain are NA on every year and stay NA
-cell_means <- function(f) {
+cell_max <- function(f) {
   nc <- nc_open(f); on.exit(nc_close(nc))
   x  <- ncvar_get(nc, "pcwd_annmax", collapse_degen = FALSE)   # E x N x years
-  rowMeans(matrix(x, ncol = dim(x)[3]))                        # cells (E fastest, N south to north)
+  apply(matrix(x, ncol = dim(x)[3]), 1, max)                   # cells (E fastest, N south to north)
 }
-res <- lapply(files, cell_means)
+res <- lapply(files, cell_max)
 ens <- lapply(split(res, per), function(r) Reduce(`+`, r) / length(r))   # mean over the model chains
 
 # ---- 2. Long table, colour classes, panel letters -------------------------------
@@ -51,7 +51,7 @@ p <- ggplot(d, aes(x, y, fill = bin)) +
             hjust = 0, vjust = 1, size = 3.5) +
   facet_wrap(~period, nrow = 1) +
   coord_equal(xlim = x_lim, ylim = y_lim, expand = FALSE) +
-  scale_fill_pcwd(d$bin, "Annual maximum PCWD (mm)") +
+  scale_fill_pcwd(d$bin, "Maximum annual maximum PCWD (mm)") +
   # legend in one row below the maps (a vertical legend is taller than one row of maps)
   guides(fill = guide_legend(nrow = 1, title.position = "top", title.hjust = 0.5, label.position = "bottom",
                              keywidth = unit(1.5, "cm"), keyheight = unit(0.4, "cm"))) +
@@ -66,5 +66,5 @@ p <- ggplot(d, aes(x, y, fill = bin)) +
 print(p)
 
 dir.create(here("figures"), showWarnings = FALSE)
-ggsave(here("figures", "pcwd_annmax_map_ch.jpg"), p, width = 16, height = 4.8, dpi = 300, bg = "white")
+ggsave(here("figures", "pcwd_annmax_max_map_ch.jpg"), p, width = 16, height = 4.8, dpi = 300, bg = "white")
 message("Saved figure")
