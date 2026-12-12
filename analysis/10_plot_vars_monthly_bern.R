@@ -1,7 +1,6 @@
-# run 06_simulate_Rn_UBELIX.R and 07_apply_pcwd_UBELIX.R first (for both periods of `model`)
+# run 06_simulate_Rn_UBELIX.R and 07_apply_pcwd_UBELIX.R first (for the period in `periods` of `model`)
 # daily values of liquid water to the soil, PET and PCWD for the grid cell of Bern-Zollikofen,
-# for one exemplary placeholder year (`year_sel`) of each period: one panel per variable, one line per period;
-# reference period in blue, GWL in orange (as in 12_plot_pcwd_ens_doy_bern.R)
+# for one exemplary placeholder year (`year_sel`) of GWL 3.0: one panel per variable
 # liquid water to the soil and PET are not saved by 07, so they are recomputed here for the cell
 # in the same way as in 07:
 #   liquid_to_soil: pr as snow on days with tas < temp_snow, cwd::simulate_snow() (rain + snow melt)
@@ -9,8 +8,6 @@
 #                   air pressure from the elevation of the cell
 # PCWD is read from the output of 07; snow and PCWD depend on the previous days, so all 30 years
 # are computed and the selected year is taken afterwards
-# the placeholder years are different simulated years in every period, so year 15 of the reference
-# period and year 15 of the GWL are not the same year
 # the plot is shown and saved to figures/
 
 library(here)
@@ -27,11 +24,11 @@ site_N    <- 1204410
 year_sel  <- 15                                   # placeholder year 1-30 to plot
 temp_snow <- 0                                    # deg C: precipitation below this falls as snow (as in 07)
 
-# one row per period: label and line colour
+# one row per period: label and line colour (GWL 3.0 dark red, as in 13_plot_pcwd_annmax.R)
 periods <- data.frame(
-  period = c("ref91-20", "gwl1.5"),
-  label  = c("Reference 1991-2020", "GWL 1.5"),
-  col    = c("#0d366b", "#7a2a0c"))
+  period = "gwl3.0",
+  label  = "GWL 3.0",
+  col    = "#7f1d1d")
 
 # one row per variable (panel order); units of the daily values
 vars <- data.frame(
@@ -112,7 +109,7 @@ p <- ggplot(d, aes(doy, value, colour = period)) +
   scale_colour_manual(values = setNames(periods$col, periods$label), name = NULL) +
   labs(title    = sprintf("Daily values at %s, %s, for an exemplary year", site, toupper(model)),
        subtitle = sprintf(paste0("%s, placeholder year %d of %d for an exemplary year ",
-                                 "(different simulated years, not a calendar year); grid cell E %d / N %d (LV95)"),
+                                 "(a simulated year, not a calendar year); grid cell E %d / N %d (LV95)"),
                           paste(periods$label, collapse = " and "), year_sel, n_years,
                           E_vals[iE], N_vals[iN]),
        x = NULL, y = NULL) +
@@ -121,7 +118,7 @@ p <- ggplot(d, aes(doy, value, colour = period)) +
         panel.grid.major = element_line(colour = "grey92"),
         strip.text       = element_text(hjust = 0, face = "bold"),
         plot.subtitle    = element_text(colour = "#52514e"),
-        legend.position  = "top",
+        legend.position  = "none",                 # one period only: named in the subtitle
         legend.text      = element_text(size = 9))
 
 print(p)
