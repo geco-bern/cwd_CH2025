@@ -32,8 +32,12 @@ labels  <- c("ref91-20" = "Reference 1991-2020",
              "gwl2.0"   = "GWL 2.0 °C",
              "gwl2.5"   = "GWL 2.5 °C",
              "gwl3.0"   = "GWL 3.0 °C")
-col_ref <- "#0d366b"                              # reference period
-col_gwl <- "#7a2a0c"                              # GWLs
+cols    <- c("ref91-20" = "grey55",               # reference grey, GWLs yellow to dark red
+             "gwl1.5"   = "#d4a537",              # (as in 13_plot_pcwd_annmax.R)
+             "gwl2.0"   = "#e07b39",
+             "gwl2.5"   = "#c8432b",
+             "gwl3.0"   = "#7f1d1d")
+col_ref <- cols[["ref91-20"]]                     # reference period, also its dashed line in the GWL figures
 
 # ---- 2. Inventory of the PCWD files: grid_ch_pcwd_<model chain>_<period>.nc ---------
 pcwd_dir <- here("data", "pcwd")
@@ -95,7 +99,7 @@ dir.create(here("figures"), showWarnings = FALSE)
 for (per in periods) {
   e   <- ens[ens$period == per, ]
   if (nrow(e) == 0) { message("No files for ", per); next }
-  col <- if (per == "ref91-20") col_ref else col_gwl
+  col <- cols[[per]]
 
   p <- ggplot(e, aes(doy)) +
     geom_ribbon(aes(ymin = q05, ymax = q95, fill = "5-95% range"), alpha = 0.25) +
@@ -143,7 +147,7 @@ n_ch      <- sapply(per_avail, function(per) ens$n_chains[ens$period == per][1])
 strip     <- setNames(sprintf("%s (%d model chains)", labels[per_avail], n_ch), per_avail)
 
 ens$panel <- factor(strip[ens$period], levels = strip)
-ens$col   <- ifelse(ens$period == "ref91-20", col_ref, col_gwl)
+ens$col   <- unname(cols[ens$period])
 
 # reference ensemble mean repeated in every GWL panel
 ref_lines <- do.call(rbind, lapply(setdiff(per_avail, "ref91-20"), function(per)
