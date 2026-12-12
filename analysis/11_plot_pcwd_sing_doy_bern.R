@@ -14,8 +14,8 @@ site    <- "Bern"
 site_E  <- 2601934                                # CH1903+ / LV95
 site_N  <- 1204410
 
-period  <- "gwl2.0"
-label   <- "GWL 2.0 °C"
+period  <- "gwl3.0"
+label   <- "GWL 3.0 °C"
 
 # highlighted years and their colours (Okabe-Ito palette, distinguishable with colour vision deficiency)
 hl_years <- c(1, 5, 10, 15, 20, 25, 30)
