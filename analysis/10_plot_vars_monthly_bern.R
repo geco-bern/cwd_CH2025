@@ -28,7 +28,7 @@ temp_snow <- 0                                    # deg C: precipitation below t
 periods <- data.frame(
   period = "gwl3.0",
   label  = "GWL 3.0",
-  col    = "#7f1d1d")
+  col    = "#0072B2")
 
 # one row per variable (panel order); units of the daily values
 vars <- data.frame(
