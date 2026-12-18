@@ -1,6 +1,6 @@
 # Compares potential evapotranspiration (PET) at Bern-Zollikofen from two methods:
 #   FAO PET: Penman-Monteith (FAO-56), computed by MeteoSwiss from the station observations
-#            (PET_FAO_MeteoSwiss in data-raw/Bern_pcwd_daily_pet_fao.csv, 4 of the days imputed)
+#            (PET_FAO_MeteoSwiss in data-raw/bern_drought_monitor/Bern_pcwd_daily.csv, 4 of the days imputed)
 #   PT PET:  Priestley-Taylor as used in 07: cwd::pet() with the simulated Rn of 06, tas and
 #            air pressure from elevation, for the CH2025 reference period of every model chain
 # The CH2025 days are placeholder years of a 365_day calendar and do not match observed dates,
@@ -36,7 +36,7 @@ calc_patm <- function(elv) {
 }
 
 # ---- 2. FAO PET: mean per day of year of the observations 1991-2020 ------------------
-fao <- read.csv(here("data-raw", "Bern_pcwd_daily_pet_fao.csv"))
+fao <- read.csv(here("data-raw", "bern_drought_monitor","Bern_pcwd_daily.csv"))
 fao <- fao[fao$year %in% years_obs, ]
 fao$doy <- match(substr(fao$date, 6, 10), md_365) # NA on Feb 29
 fao <- fao[!is.na(fao$doy), ]
