@@ -1,10 +1,9 @@
-# run 09_get_pcwd_maxlen_UBELIX.R first to create the yearly maximum PCWD event lengths of all model chains and periods
-# maximum PCWD event length in the canton of Bern, one violin per period, two figures
-# (same methods as 13a_plot_pcwd_annmax_bern.R):
-#   1. mean maximum event length: per file (model chain x period) and year, the mean of the yearly
-#      maximum event length over all cells of the canton
-#   2. longest maximum event length: per file and year, the longest yearly maximum event length of
-#      any cell of the canton
+# run 08_get_pcwd_annmax_UBELIX.R first to create the annual maximum PCWD grids
+# annual maximum PCWD in the canton of Bern, one violin per period, two figures:
+#   1. mean annual maximum: per file (model chain x period) and year, the mean of the annual
+#      maximum PCWD over all cells of the canton
+#   2. maximum annual maximum: per file and year, the largest annual maximum PCWD of any cell
+#      of the canton
 # cells of the canton: cell centre inside the canton of Bern, swissBOUNDARIES3D 2026-01
 # (current boundary, without Moutier; R/canton_be.R)
 # per period, all 30 years of all model chains are pooled in one violin
@@ -33,38 +32,38 @@ cols    <- c("ref91-20" = "grey55",               # reference grey, GWLs yellow 
              "gwl2.5"   = "#c8432b",
              "gwl3.0"   = "#7f1d1d")
 
-# ---- 2. Inventory of the files: grid_ch_pcwd_maxlen_<model chain>_<period>.nc --------
-files <- list.files(here("data", "pcwd_maxlen"), pattern = "^grid_ch_pcwd_maxlen_.*\\.nc$", full.names = TRUE)
-if (length(files) == 0) stop("No maximum event length files in ", here("data", "pcwd_maxlen"),
-                             "\nCheck that here() points to cwd_CH2025 and that 09_get_pcwd_maxlen_UBELIX.R has run.")
+# ---- 2. Inventory of the annual maximum files: grid_ch_pcwd_annmax_<model chain>_<period>.nc ----
+files <- list.files(here("data", "pcwd_annmax"), pattern = "^grid_ch_pcwd_annmax_.*\\.nc$", full.names = TRUE)
+if (length(files) == 0) stop("No annual maximum files in ", here("data", "pcwd_annmax"),
+                             "\nCheck that here() points to cwd_CH2025 and that 08_get_pcwd_annmax_UBELIX.R has run.")
 parts <- do.call(rbind, strsplit(sub("\\.nc$", "", basename(files)), "_"))
 inv   <- data.frame(path = files, chain = parts[, 5], period = parts[, 6])
 inv   <- inv[inv$period %in% periods, ]
 print(table(inv$period))                          # 26 model chains per period (24 for GWL 3.0)
 
-# ---- 3. Mean and longest maximum event length over the canton of Bern, per year ----------
+# ---- 3. Mean and maximum annual maximum over the canton of Bern, per year ----------------
 # only the cells of the canton; cells without data (NA, e.g. lakes) are not counted,
 # so every cell with data has the same weight
 in_be <- in_canton_be()                           # one value per cell, in the order of the files
 message(sum(in_be), " cells in the canton of Bern")
 
-read_maxlen <- function(i) {
+read_annmax <- function(i) {
   nc <- nc_open(inv$path[i])
-  x  <- ncvar_get(nc, "pcwd_maxlen", collapse_degen = FALSE)   # E x N x years
+  x  <- ncvar_get(nc, "pcwd_annmax", collapse_degen = FALSE)   # E x N x years
   nc_close(nc)
   x  <- matrix(x, ncol = dim(x)[3])                            # cells x years
   stopifnot(nrow(x) == length(in_be))
   x  <- x[in_be, , drop = FALSE]                               # cells of the canton x years
   data.frame(chain = inv$chain[i], period = inv$period[i], year = seq_len(ncol(x)),
-             maxlen     = colMeans(x, na.rm = TRUE),
-             maxlen_max = apply(x, 2, max, na.rm = TRUE))
+             pcwd     = colMeans(x, na.rm = TRUE),
+             pcwd_max = apply(x, 2, max, na.rm = TRUE))
 }
-d <- do.call(rbind, lapply(seq_len(nrow(inv)), read_maxlen))
+d <- do.call(rbind, lapply(seq_len(nrow(inv)), read_annmax))
 d$period_lab <- factor(labels[d$period], levels = labels)      # x axis in the order of `periods`
 
 dir.create(here("tables"), showWarnings = FALSE)
-write.csv(d[c("chain", "period", "year", "maxlen", "maxlen_max")],
-          here("tables", "pcwd_maxlen_years_be.csv"), row.names = FALSE)
+write.csv(d[c("chain", "period", "year", "pcwd", "pcwd_max")],
+          here("tables", "pcwd_annmax_years_ct_be.csv"), row.names = FALSE)
 
 # ---- 4. Violin plot per period over all years and model chains -------------------------
 # outline: distribution of all years and model chains (kernel density estimate), all violins
@@ -82,23 +81,23 @@ plot_violin <- function(var, ylab) {
               inherit.aes = FALSE, vjust = -0.5, size = 3.2, colour = "grey30") +
     scale_fill_identity() +
     scale_colour_identity() +
-    scale_y_continuous(limits = c(0, NA), breaks = seq(0, 360, by = 30),
-                       expand = expansion(mult = c(0, 0.03))) +
-    labs(x = NULL, y = ylab) +
+    scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.03))) +
+    labs(title = ylab, x = NULL, y = NULL) +       # axis title above the plot
     theme_classic(base_size = 12) +
     theme(panel.grid.major.y = element_line(colour = "grey65", linetype = "dashed", linewidth = 0.4),
-          axis.title.y       = element_text(face = "bold"),
+          plot.title         = element_text(face = "bold", size = 12),
+          plot.title.position = "plot",
           axis.text          = element_text(colour = "black"))
 }
 
 dir.create(here("figures"), showWarnings = FALSE)
 
-# ---- 5. Figure 1: mean maximum event length over the canton of Bern ------------------------
-p_violin <- plot_violin("maxlen", "Max. PCWD event length (days)")
+# ---- 5. Figure 1: mean annual maximum over the canton of Bern ---------------------------
+p_violin <- plot_violin("pcwd", "Annual maximum PCWD (mm)")
 print(p_violin)
-ggsave(here("figures", "pcwd_maxlen_violin_be.jpg"), p_violin, width = 7, height = 5, dpi = 300, bg = "white")
+ggsave(here("figures", "pcwd_annmax_violin_ct_be.jpg"), p_violin, width = 7, height = 5, dpi = 300, bg = "white")
 
-# ---- 6. Figure 2: longest maximum event length over the canton of Bern ---------------------
-p_violin_max <- plot_violin("maxlen_max", "Longest max. PCWD event length (days)")
+# ---- 6. Figure 2: maximum annual maximum over the canton of Bern ------------------------
+p_violin_max <- plot_violin("pcwd_max", "Maximum annual maximum PCWD (mm)")
 print(p_violin_max)
-ggsave(here("figures", "pcwd_maxlen_max_violin_be.jpg"), p_violin_max, width = 7, height = 5, dpi = 300, bg = "white")
+ggsave(here("figures", "pcwd_annmax_max_violin_ct_be.jpg"), p_violin_max, width = 7, height = 5, dpi = 300, bg = "white")

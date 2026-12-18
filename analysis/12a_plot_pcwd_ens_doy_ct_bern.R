@@ -88,7 +88,7 @@ stopifnot(vapply(res, is.data.frame, NA))         # a failed worker returns an e
 chains <- do.call(rbind, res)
 
 dir.create(here("tables"), showWarnings = FALSE)
-saveRDS(chains, here("tables", "pcwd_doy_be_chain_years.rds"))     # ~1.4 million rows, too big for csv
+saveRDS(chains, here("tables", "pcwd_doy_ct_be_chain_years.rds"))     # ~1.4 million rows, too big for csv
 
 # ---- 4. Statistics over all years of all model chains, per period and day of year ----
 doy_stats <- function(x)                          # x: data frame with period, doy, pcwd of one day
