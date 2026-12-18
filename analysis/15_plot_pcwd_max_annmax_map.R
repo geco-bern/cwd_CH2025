@@ -1,8 +1,8 @@
 # run 08_get_pcwd_annmax_UBELIX.R first to create the annual maximum PCWD grids
-# maps of the maximum annual maximum PCWD per grid cell, ensemble mean over all model chains
-# (same as 14_plot_pcwd_mean_annmax_map.R, but the largest instead of the mean annual maximum)
+# maps of the maximum annual maximum PCWD per grid cell, ensemble median over all model chains
+# (same as 14_plot_pcwd_mean_annmax_map.R, but the largest instead of the median annual maximum)
 #   1. per file (model chain x period): largest annual maximum PCWD of the 30 years, per cell
-#   2. per period: mean over the model chains, per cell
+#   2. per period: median over the model chains, per cell
 # one shared binned colour scale, the same as in 93 (R/pcwd_colours.R); the figure is saved to figures/
 
 library(here); library(ncdf4); library(ggplot2)
@@ -12,7 +12,7 @@ source(here("R", "pcwd_colours.R"))               # pcwd_bin(), scale_fill_pcwd(
 periods <- c("ref91-20" = "Reference\n1991-2020", "gwl1.5" = "GWL 1.5 °C", "gwl2.0" = "GWL 2.0 °C",
              "gwl2.5" = "GWL 2.5 °C", "gwl3.0" = "GWL 3.0 °C")
 
-# ---- 1. Ensemble mean of the maximum maps (one value per cell and period) -------------
+# ---- 1. Ensemble median of the maximum maps (one value per cell and period) -----------
 files <- list.files(here("data", "pcwd_annmax"), pattern = "^grid_ch_pcwd_annmax_.*\\.nc$", full.names = TRUE)
 per   <- sapply(strsplit(sub("\\.nc$", "", basename(files)), "_"), `[`, 6)
 files <- files[per %in% names(periods)]; per <- per[per %in% names(periods)]
@@ -27,7 +27,7 @@ cell_max <- function(f) {
   apply(matrix(x, ncol = dim(x)[3]), 1, max)                   # cells (E fastest, N south to north)
 }
 res <- lapply(files, cell_max)
-ens <- lapply(split(res, per), function(r) Reduce(`+`, r) / length(r))   # mean over the model chains
+ens <- lapply(split(res, per), function(r) apply(do.call(cbind, r), 1, median))   # median over the model chains
 
 # ---- 2. Long table, colour classes, panel letters -------------------------------
 xy <- expand.grid(x = E_vals, y = N_vals)           # cell order of the files (E fastest, N south to north)
