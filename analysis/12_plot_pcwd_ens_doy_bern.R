@@ -1,13 +1,15 @@
 # daily PCWD against day of year for the grid cell of Bern-Zollikofen, model chain ensemble:
 # shows what PCWD can occur in individual years: per period and day of year, all years of all
 # model chains are pooled (30 years x 26 chains = 780 values per day, 720 for GWL 3.0) and
-# summarised by their mean (line), interquartile range (dark band) and 5-95% quantile range
-# (light band); the bands contain both the variability from year to year and the spread
-# between the model chains
-# one figure per period (reference period and the four GWLs), all with the same y axis;
-# the GWL figures also show the ensemble mean of the reference period (dashed) for comparison;
-# one more figure with all periods stacked (reference on top, then GWL 1.5 to 3.0)
-# the daily PCWD per model chain and year at the site is saved to tables/, the figures to figures/
+# summarised by their median (line), interquartile range (dark band) and full range, minimum
+# to maximum (light band); the bands contain both the variability from year to year and the
+# spread between the model chains
+# one figure with all periods stacked, same y axis in all panels: on top the observed PCWD at
+# the station 1991-2020 (PCWD_FAO_MeteoSwiss from data-raw/bern_drought_monitor/Bern_pcwd_daily.csv,
+# same statistics over its 30 values per day), then the model reference period and GWL 1.5 to 3.0;
+# the other panels also show the median of the model reference period (dashed), all panels the
+# observed PCWD of 2026 at the station (dotted)
+# the daily PCWD per model chain and year at the site is saved to tables/, the figure to figures/
 
 library(here)
 library(ncdf4)
@@ -23,17 +25,24 @@ site_N  <- 1204410
 n_cores <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1"))
 
 periods <- c("ref91-20", "gwl1.5", "gwl2.0", "gwl2.5", "gwl3.0")
-labels  <- c("ref91-20" = "Reference 1991-2020",
-             "gwl1.5"   = "GWL 1.5 °C",
-             "gwl2.0"   = "GWL 2.0 °C",
-             "gwl2.5"   = "GWL 2.5 °C",
-             "gwl3.0"   = "GWL 3.0 °C")
+labels  <- c("ref91-20" = "Reference 1991-2020 (CH2025 Grid)",
+             "gwl1.5"   = "GWL 1.5 °C (CH2025 Grid)",
+             "gwl2.0"   = "GWL 2.0 °C (CH2025 Grid)",
+             "gwl2.5"   = "GWL 2.5 °C (CH2025 Grid)",
+             "gwl3.0"   = "GWL 3.0 °C (CH2025 Grid)")
 cols    <- c("ref91-20" = "grey55",               # reference grey, GWLs yellow to dark red
              "gwl1.5"   = "#d4a537",              # (as in 13_plot_pcwd_annmax.R)
              "gwl2.0"   = "#e07b39",
              "gwl2.5"   = "#c8432b",
              "gwl3.0"   = "#7f1d1d")
-col_ref <- cols[["ref91-20"]]                     # reference period, also its dashed line in the GWL figures
+col_ref <- "grey40"                               # dashed reference median in the other panels, a bit darker than the reference bands
+
+obs_file  <- here("data-raw", "bern_drought_monitor", "Bern_pcwd_daily.csv")
+obs_year  <- 2026                                 # observed year shown in all panels
+obs_years <- 1991:2020                            # observed period of the top panel, as the CH2025 reference
+obs_per   <- "obs91-20"                           # id of the top panel
+obs_strip <- "Observed 1991-2020 (station)"
+col_obs   <- "#2b5c8a"                            # blue, apart from the grey-to-red model periods
 
 # ---- 2. Inventory of the PCWD files: grid_ch_pcwd_<model chain>_<period>.nc ---------
 pcwd_dir <- here("data", "pcwd")
@@ -66,109 +75,95 @@ dir.create(here("tables"), showWarnings = FALSE)
 saveRDS(chains, here("tables", "pcwd_doy_bern_chain_years.rds"))   # ~1.4 million rows, too big for csv
 
 # ---- 4. Statistics over all years of all model chains, per period and day of year ----
-ens <- do.call(rbind, lapply(split(chains, list(chains$period, chains$doy), drop = TRUE), function(x)
+doy_stats <- function(x)                          # x: data frame with period, doy, pcwd of one day
   data.frame(period = x$period[1], doy = x$doy[1],
-             n_chains = length(unique(x$chain)), n_values = nrow(x),
-             mean = mean(x$pcwd),
-             q05  = quantile(x$pcwd, 0.05, names = FALSE),
-             q25  = quantile(x$pcwd, 0.25, names = FALSE),
-             q75  = quantile(x$pcwd, 0.75, names = FALSE),
-             q95  = quantile(x$pcwd, 0.95, names = FALSE))))
+             median = median(x$pcwd),
+             vmin   = min(x$pcwd),
+             q25    = quantile(x$pcwd, 0.25, names = FALSE),
+             q75    = quantile(x$pcwd, 0.75, names = FALSE),
+             vmax   = max(x$pcwd))
 
-y_max  <- max(ens$q95)                            # same y axis in all figures
+ens <- do.call(rbind, lapply(split(chains, list(chains$period, chains$doy), drop = TRUE), doy_stats))
 ens_ref <- ens[ens$period == "ref91-20", ]
 
-# ---- 5. One figure per period -------------------------------------------------
+# ---- 4b. Observed PCWD at the station (MeteoSwiss FAO PET) ----------------------------
+md_365      <- format(seq(as.Date("2025-01-01"), by = "day", length.out = 365), "%m-%d")
+obs_all     <- read.csv(obs_file)
+obs_all     <- data.frame(year = obs_all$year, date = obs_all$date,
+                          doy  = match(substr(obs_all$date, 6, 10), md_365),   # 365_day calendar, drops Feb 29
+                          pcwd = obs_all$PCWD_FAO_MeteoSwiss)
+obs_all     <- obs_all[!is.na(obs_all$doy), ]
+
+# observed 1991-2020: same statistics per day of year as the model chains (30 values per day)
+obs_ref     <- obs_all[obs_all$year %in% obs_years, ]
+stopifnot(nrow(obs_ref) == 365 * length(obs_years), !anyNA(obs_ref$pcwd))
+obs_ref$period <- obs_per
+ens <- rbind(do.call(rbind, lapply(split(obs_ref, obs_ref$doy), doy_stats)), ens)
+
+# observed year obs_year: daily values, shown as a line in all panels
+obs     <- obs_all[obs_all$year == obs_year & !is.na(obs_all$pcwd), ]
+stopifnot(nrow(obs) > 0)
+obs_end <- as.Date(max(obs$date))
+obs_lab <- sprintf("Observed %d (until %d %s)", obs_year,
+                   as.integer(format(obs_end, "%d")), month.abb[as.integer(format(obs_end, "%m"))])
+
+y_max <- max(ens$vmax, obs$pcwd)                  # same y axis in all panels
+
+# ---- 5. All periods stacked in one figure ----------------------------------------
 month_start <- cumsum(c(1, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30))   # doy of the 1st
 dir.create(here("figures"), showWarnings = FALSE)
 
-for (per in periods) {
-  e   <- ens[ens$period == per, ]
-  if (nrow(e) == 0) { message("No files for ", per); next }
-  col <- cols[[per]]
-
-  p <- ggplot(e, aes(doy)) +
-    geom_ribbon(aes(ymin = q05, ymax = q95, fill = "5-95% range"), alpha = 0.25) +
-    geom_ribbon(aes(ymin = q25, ymax = q75, fill = "Interquartile range"), alpha = 0.45) +
-    geom_line(aes(y = mean, colour = "Ensemble mean", linetype = "Ensemble mean"), linewidth = 1)
-
-  if (per != "ref91-20") {
-    p <- p + geom_line(data = ens_ref, aes(y = mean, colour = "Ensemble mean, reference 1991-2020",
-                                           linetype = "Ensemble mean, reference 1991-2020"),
-                       linewidth = 0.6)
-  }
-
-  p <- p +
-    scale_fill_manual(values = c("5-95% range" = col, "Interquartile range" = col),
-                      breaks = c("Interquartile range", "5-95% range"), name = NULL) +
-    scale_colour_manual(values = c("Ensemble mean" = col, "Ensemble mean, reference 1991-2020" = col_ref),
-                        name = NULL) +
-    scale_linetype_manual(values = c("Ensemble mean" = "solid", "Ensemble mean, reference 1991-2020" = "dashed"),
-                          name = NULL) +
-    guides(fill = guide_legend(override.aes = list(alpha = c(0.45, 0.25)), order = 2),
-           colour = guide_legend(order = 1), linetype = guide_legend(order = 1)) +
-    scale_x_continuous(breaks = month_start, labels = month.abb,
-                       limits = c(1, 365), expand = expansion(add = 2)) +
-    scale_y_continuous(limits = c(0, y_max * 1.05), expand = c(0, 0)) +
-    labs(title    = sprintf("Daily PCWD at %s, %s", site, labels[per]),
-         subtitle = sprintf("All %d years of %d model chains pooled (%d values per day); grid cell E %d / N %d (LV95), deficit reset 50 mm below the event peak",
-                            n_years, e$n_chains[1], e$n_values[1], E_vals[iE], N_vals[iN]),
-         x = NULL, y = "PCWD (mm)") +
-    theme_minimal(base_size = 11) +
-    theme(panel.grid.minor   = element_blank(),
-          panel.grid.major   = element_line(colour = "grey92"),
-          plot.subtitle      = element_text(colour = "#52514e", size = 9),
-          legend.position    = "bottom",
-          legend.text        = element_text(size = 9))
-
-  ggsave(here("figures", sprintf("pcwd_doy_bern_ensemble_%s.jpg", per)),
-         p, width = 10, height = 5.5, dpi = 300, bg = "white")
-  message("Saved figure for ", per)
-}
-
-# ---- 6. All periods stacked in one figure ----------------------------------------
-# panel labels with the number of model chains, panels in the order of `periods`
-per_avail <- periods[periods %in% ens$period]
-n_ch      <- sapply(per_avail, function(per) ens$n_chains[ens$period == per][1])
-strip     <- setNames(sprintf("%s (%d model chains)", labels[per_avail], n_ch), per_avail)
+# panels: observed 1991-2020 on top, then the model periods in the order of `periods`
+per_avail <- c(obs_per, periods[periods %in% ens$period])
+strip     <- c(setNames(obs_strip, obs_per), labels)[per_avail]
+cols_all  <- c(setNames(col_obs, obs_per), cols)
 
 ens$panel <- factor(strip[ens$period], levels = strip)
-ens$col   <- unname(cols[ens$period])
+ens$col   <- unname(cols_all[ens$period])
 
-# reference ensemble mean repeated in every GWL panel
+# median of the model reference period repeated in every other panel (observed and GWLs)
 ref_lines <- do.call(rbind, lapply(setdiff(per_avail, "ref91-20"), function(per)
-  data.frame(ens_ref[c("doy", "mean")], panel = strip[[per]])))
+  data.frame(ens_ref[c("doy", "median")], panel = strip[[per]])))
 ref_lines$panel <- factor(ref_lines$panel, levels = strip)
 
+# observed year repeated in every panel
+obs_lines <- do.call(rbind, lapply(per_avail, function(per)
+  data.frame(obs[c("doy", "pcwd")], panel = strip[[per]])))
+obs_lines$panel <- factor(obs_lines$panel, levels = strip)
+
+lab_med <- "Median"
+lab_ref <- "Median of the model chains, reference 1991-2020"
+lt_vals <- setNames(c("solid", "dashed", "dotted"), c(lab_med, lab_ref, obs_lab))
+
 p_all <- ggplot(ens, aes(doy)) +
-  geom_ribbon(aes(ymin = q05, ymax = q95, fill = col, alpha = "5-95% range")) +
+  geom_ribbon(aes(ymin = vmin, ymax = vmax, fill = col, alpha = "Full range (min-max)")) +
   geom_ribbon(aes(ymin = q25, ymax = q75, fill = col, alpha = "Interquartile range")) +
-  geom_line(aes(y = mean, colour = col, linetype = "Ensemble mean"), linewidth = 0.8) +
-  geom_line(data = ref_lines, aes(y = mean, linetype = "Ensemble mean, reference 1991-2020"),
+  geom_line(aes(y = median, colour = col, linetype = lab_med), linewidth = 0.8) +
+  geom_line(data = ref_lines, aes(y = median, linetype = lab_ref),
             colour = col_ref, linewidth = 0.5) +
+  geom_line(data = obs_lines, aes(y = pcwd, linetype = obs_lab), colour = "black", linewidth = 0.7) +
   facet_wrap(~panel, ncol = 1) +
   scale_fill_identity() +
   scale_colour_identity() +
-  scale_alpha_manual(values = c("Interquartile range" = 0.45, "5-95% range" = 0.25),
+  scale_alpha_manual(values = c("Interquartile range" = 0.45, "Full range (min-max)" = 0.25),
                      name = NULL) +
-  scale_linetype_manual(values = c("Ensemble mean" = "solid", "Ensemble mean, reference 1991-2020" = "dashed"),
-                        name = NULL) +
-  guides(linetype = guide_legend(override.aes = list(colour = c("grey20", col_ref)), order = 1),
+  scale_linetype_manual(values = lt_vals, breaks = names(lt_vals), name = NULL) +
+  guides(linetype = guide_legend(override.aes = list(colour    = c("grey20", col_ref, "black"),
+                                                     linewidth = c(0.8, 0.5, 0.7)), order = 1),
          alpha    = guide_legend(override.aes = list(fill = "grey30"), order = 2)) +
   scale_x_continuous(breaks = month_start, labels = month.abb,
                      limits = c(1, 365), expand = expansion(add = 2)) +
   scale_y_continuous(limits = c(0, y_max * 1.05), expand = c(0, 0)) +
-  labs(title    = sprintf("Daily PCWD at %s, model chain ensemble", site),
-       subtitle = sprintf("All %d years of all model chains pooled per day of year; grid cell E %d / N %d (LV95), deficit reset 50 mm below the event peak",
-                          n_years, E_vals[iE], N_vals[iN]),
+  labs(title = sprintf("Daily PCWD at %s, station observations and CH2025 model chains", site),
        x = NULL, y = "PCWD (mm)") +
   theme_minimal(base_size = 11) +
   theme(panel.grid.minor   = element_blank(),
         panel.grid.major   = element_line(colour = "grey92"),
         panel.spacing      = unit(0.8, "lines"),
         strip.text         = element_text(hjust = 0, face = "bold"),
-        plot.subtitle      = element_text(colour = "#52514e", size = 9),
         legend.position    = "bottom",
+        legend.box         = "vertical",          # lines and bands on separate rows
+        legend.spacing.y   = unit(0, "lines"),
         legend.text        = element_text(size = 9))
 
 ggsave(here("figures", "pcwd_doy_bern_ensemble_all.jpg"),
