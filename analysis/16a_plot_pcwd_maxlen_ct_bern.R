@@ -1,6 +1,6 @@
 # run 09_get_pcwd_maxlen_UBELIX.R first to create the yearly maximum PCWD event lengths of all model chains and periods
 # maximum PCWD event length in the canton of Bern, one violin per period, two figures
-# (same methods as 13a_plot_pcwd_annmax_bern.R):
+# (same methods as 13a_plot_pcwd_annmax_ct_bern.R):
 #   1. mean maximum event length: per file (model chain x period) and year, the mean of the yearly
 #      maximum event length over all cells of the canton
 #   2. longest maximum event length: per file and year, the longest yearly maximum event length of
@@ -10,8 +10,8 @@
 # per period, all 30 years of all model chains are pooled in one violin
 # (the placeholder years 0001-0030 are different simulated years in every model chain,
 # so they are not compared year by year)
-# reference grey, GWLs yellow to dark red (as in 96_plot_pcwd_seasons.R);
-# dashed line: median of the reference period
+# reference grey, GWLs yellow to dark red; dashed line: median of the reference period;
+# inner box: median and interquartile range, whiskers up to 1.5 x IQR (ggplot2 default)
 
 library(here)
 library(ncdf4)

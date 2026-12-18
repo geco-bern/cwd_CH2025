@@ -1,9 +1,9 @@
 # run 08_get_pcwd_annmax_UBELIX.R first to create the annual maximum PCWD grids
 # maps of the median annual maximum PCWD per grid cell, ensemble median over all model chains
-# (same layout as 93_plot_pcwd_mean_map.R, but annual only: one panel per period, one row)
+# (one panel per period, one row)
 #   1. per file (model chain x period): median of the annual maximum PCWD over the 30 years, per cell
 #   2. per period: median over the model chains, per cell
-# one shared binned colour scale, the same as in 93 (R/pcwd_colours.R); the figure is saved to figures/
+# one shared binned colour scale (R/pcwd_colours.R), the same in all PCWD maps; the figure is saved to figures/
 
 library(here); library(ncdf4); library(ggplot2)
 source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals)

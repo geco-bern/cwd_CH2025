@@ -5,8 +5,8 @@
 #   2. per period: all 30 years of all model chains pooled in one violin
 #      (the placeholder years 0001-0030 are different simulated years in every model chain,
 #      so they are not compared year by year)
-# reference grey, GWLs yellow to dark red (as in 96_plot_pcwd_seasons.R);
-# dashed line: median of the reference period
+# reference grey, GWLs yellow to dark red; grey dashed line: median of the reference period;
+# inner box: median and interquartile range, whiskers up to 1.5 x IQR (ggplot2 default)
 # second figure: the violins once per biogeographical region (R/biogeoregio_ch.R); the Central
 # Plateau panel also shows the observed annual maximum of 2026 at the station Bern-Zollikofen
 # (black dashed, maximum of PCWD_FAO_MeteoSwiss in data-raw/bern_drought_monitor/Bern_pcwd_daily.csv)
@@ -105,8 +105,8 @@ dr <- do.call(rbind, lapply(seq_len(nrow(inv)), read_annmax_region))
 write.csv(dr, here("tables", "pcwd_annmax_years_region_ch.csv"), row.names = FALSE)
 
 # ---- 6. Violin plot per period, one panel per biogeographical region ---------------------
-# same as section 4; all panels have the same y axis; dashed line: median of the reference period
-# of each region
+# same as section 4; all panels have the same y axis; grey dashed line: median of the reference
+# period of each region; black dashed line (Central Plateau only): observed annual maximum of obs_year
 dr$period_lab <- factor(labels[dr$period], levels = labels[periods])
 n_val_r   <- aggregate(pcwd ~ region + period_lab, dr, length)       # values per violin
 ref_med_r <- aggregate(pcwd ~ region, dr[dr$period == "ref91-20", ], median)

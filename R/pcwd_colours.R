@@ -1,5 +1,5 @@
 # Shared binned colour scale for PCWD maps (mm), so that the same value has the same colour in every figure
-# (93_plot_pcwd_mean_map.R, 91_plot_pcwd_annmax_map.R)
+# (14, 14a, 15 and 15a in analysis/)
 #   d$bin <- pcwd_bin(d$pcwd)                     # colour class of every cell
 #   ... + scale_fill_pcwd(d$bin, "PCWD (mm)")
 # the legend shows the classes from 0 up to the class of the largest value

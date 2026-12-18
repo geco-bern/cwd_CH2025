@@ -3,7 +3,7 @@
 # (same as 14_plot_pcwd_mean_annmax_map.R, but the largest instead of the median annual maximum)
 #   1. per file (model chain x period): largest annual maximum PCWD of the 30 years, per cell
 #   2. per period: median over the model chains, per cell
-# one shared binned colour scale, the same as in 93 (R/pcwd_colours.R); the figure is saved to figures/
+# one shared binned colour scale (R/pcwd_colours.R), the same in all PCWD maps; the figure is saved to figures/
 
 library(here); library(ncdf4); library(ggplot2)
 source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals)
