@@ -7,7 +7,9 @@
 #      so they are not compared year by year)
 # reference grey, GWLs yellow to dark red (as in 96_plot_pcwd_seasons.R);
 # dashed line: median of the reference period
-# second figure: the violins once per biogeographical region (R/biogeoregio_ch.R)
+# second figure: the violins once per biogeographical region (R/biogeoregio_ch.R); the Central
+# Plateau panel also shows the observed annual maximum of 2026 at the station Bern-Zollikofen
+# (black dashed, maximum of PCWD_FAO_MeteoSwiss in data-raw/bern_drought_monitor/Bern_pcwd_daily.csv)
 
 library(here)
 library(ncdf4)
@@ -28,6 +30,9 @@ cols    <- c("ref91-20" = "grey55",               # reference grey, GWLs yellow 
              "gwl2.0"   = "#e07b39",
              "gwl2.5"   = "#c8432b",
              "gwl3.0"   = "#7f1d1d")
+obs_year   <- 2026                                # observed year, station Bern-Zollikofen ...
+obs_region <- "Central Plateau"                   # ... shown in the panel of its region
+obs_file   <- here("data-raw", "bern_drought_monitor", "Bern_pcwd_daily.csv")
 
 # ---- 2. Inventory of the annual maximum files: grid_ch_pcwd_annmax_<model chain>_<period>.nc ----
 files <- list.files(here("data", "pcwd_annmax"), pattern = "^grid_ch_pcwd_annmax_.*\\.nc$", full.names = TRUE)
@@ -70,10 +75,11 @@ p_violin <- ggplot(d, aes(period_lab, pcwd, fill = cols[period], colour = cols[p
   scale_fill_identity() +
   scale_colour_identity() +
   scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.03))) +
-  labs(x = NULL, y = "Annual maximum PCWD (mm)") +
+  labs(title = "Annual maximum PCWD (mm)", x = NULL, y = NULL) +     # axis title above the plot
   theme_classic(base_size = 12) +
   theme(panel.grid.major.y = element_line(colour = "grey65", linetype = "dashed", linewidth = 0.4),
-        axis.title.y       = element_text(face = "bold"),
+        plot.title         = element_text(face = "bold", size = 12),
+        plot.title.position = "plot",
         axis.text          = element_text(colour = "black"))
 
 print(p_violin)
@@ -105,24 +111,39 @@ dr$period_lab <- factor(labels[dr$period], levels = labels[periods])
 n_val_r   <- aggregate(pcwd ~ region + period_lab, dr, length)       # values per violin
 ref_med_r <- aggregate(pcwd ~ region, dr[dr$period == "ref91-20", ], median)
 
+# observed annual maximum of obs_year at the station, in the panel of obs_region only
+# annual maximum as in 08: maximum of the daily PCWD in the year
+obs      <- read.csv(obs_file)
+obs      <- obs$PCWD_FAO_MeteoSwiss[obs$year == obs_year & !is.na(obs$PCWD_FAO_MeteoSwiss)]
+stopifnot(length(obs) > 0, obs_region %in% dr$region)
+obs_line <- data.frame(region = obs_region, pcwd = max(obs),
+                       label  = sprintf("Observed %d (BER)", obs_year))   # BER: MeteoSwiss abbreviation of Bern-Zollikofen
+
 p_violin_r <- ggplot(dr, aes(period_lab, pcwd, fill = cols[period], colour = cols[period])) +
   geom_hline(data = ref_med_r, aes(yintercept = pcwd), colour = cols[["ref91-20"]],
              linetype = "dashed", linewidth = 0.6) +
+  geom_hline(data = obs_line, aes(yintercept = pcwd), colour = "black",
+             linetype = "dashed", linewidth = 0.6) +
   geom_violin(alpha = 0.45, linewidth = 0.6, width = 0.8, scale = "width", trim = TRUE) +
   geom_boxplot(width = 0.12, fill = "white", alpha = 1, linewidth = 0.5, outlier.shape = NA) +
+  # label after the violins, so the x axis is already discrete (0.5 = left edge of the panel)
+  geom_text(data = obs_line, aes(0.5, pcwd, label = label), inherit.aes = FALSE,
+            hjust = 0, vjust = -0.5, size = 3.2) +
   geom_text(data = n_val_r, aes(period_lab, 0, label = paste0("n = ", pcwd)),
             inherit.aes = FALSE, vjust = -0.5, size = 3.2, colour = "grey30") +
   # "free" only to draw the axes in every panel; the limits below keep the same scale in all panels
   facet_wrap(~region, ncol = 2, scales = "free") +
   scale_fill_identity() +
   scale_colour_identity() +
-  scale_y_continuous(limits = c(0, max(dr$pcwd)), expand = expansion(mult = c(0, 0.03))) +
-  labs(x = NULL, y = "Annual maximum PCWD (mm)") +
+  scale_y_continuous(limits = c(0, max(dr$pcwd, obs_line$pcwd) * 1.06),      # room for the label of the observed line
+                     expand = expansion(mult = c(0, 0.03))) +
+  labs(title = "Annual maximum PCWD (mm)", x = NULL, y = NULL) +     # axis title above the plot
   theme_classic(base_size = 12) +
   theme(panel.grid.major.y = element_line(colour = "grey65", linetype = "dashed", linewidth = 0.4),
         strip.background   = element_blank(),
-        strip.text         = element_text(face = "bold", size = 14, hjust = 0.5),
-        axis.title.y       = element_text(face = "bold"),
+        strip.text         = element_text(face = "bold", size = 13, hjust = 0.5),
+        plot.title         = element_text(face = "bold", size = 14, margin = margin(b = 10)),   # larger than the region names
+        plot.title.position = "plot",
         axis.text          = element_text(colour = "black"),
         panel.spacing      = unit(1.5, "lines"))
 
