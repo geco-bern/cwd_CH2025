@@ -7,9 +7,7 @@
 #      so they are not compared year by year)
 # reference grey, GWLs yellow to dark red; grey dashed line: median of the reference period;
 # inner box: median and interquartile range, whiskers up to 1.5 x IQR (ggplot2 default)
-# second figure: the violins once per biogeographical region (R/biogeoregio_ch.R); the Central
-# Plateau panel also shows the observed maximum event length of 2026 at the station Bern-Zollikofen
-# (black dashed, from PCWD_FAO_MeteoSwiss in data-raw/bern_drought_monitor/Bern_pcwd_daily.csv)
+# second figure: the violins once per biogeographical region (R/biogeoregio_ch.R)
 
 library(here)
 library(ncdf4)
@@ -31,9 +29,6 @@ cols    <- c("ref91-20" = "grey55",               # reference grey, GWLs yellow 
              "gwl2.5"   = "#c8432b",
              "gwl3.0"   = "#7f1d1d")
 ylab    <- "Max. PCWD event length (days)"
-obs_year   <- 2026                                # observed year, station Bern-Zollikofen ...
-obs_region <- "Central Plateau"                   # ... shown in the panel of its region
-obs_file   <- here("data-raw", "bern_drought_monitor", "Bern_pcwd_daily.csv")
 
 # ---- 2. Inventory of the files: grid_ch_pcwd_maxlen_<model chain>_<period>.nc --------
 files <- list.files(here("data", "pcwd_maxlen"), pattern = "^grid_ch_pcwd_maxlen_.*\\.nc$", full.names = TRUE)
@@ -107,47 +102,23 @@ write.csv(dr, here("tables", "pcwd_maxlen_years_region_ch.csv"), row.names = FAL
 
 # ---- 6. Violin plot per period, one panel per biogeographical region ---------------------
 # same as section 4; all panels have the same y axis; grey dashed line: median of the reference
-# period of each region; black dashed line (Central Plateau only): observed maximum event length of obs_year
+# period of each region
 dr$period_lab <- factor(labels[dr$period], levels = labels[periods])
 n_val_r   <- aggregate(maxlen ~ region + period_lab, dr, length)     # values per violin
 ref_med_r <- aggregate(maxlen ~ region, dr[dr$period == "ref91-20", ], median)
 
-# observed maximum event length of obs_year at the station, in the panel of obs_region only
-# events as in 09: a run of consecutive days with PCWD > 0, assigned to the year of its peak; an event
-# also ends where the deficit is reset (07: 50 mm below the event peak), which in the daily series
-# shows as a drop of more than 50 mm from one day to the next (e.g. 314.4 mm -> 0.1 mm on 3 Dec 2026)
-obs   <- read.csv(obs_file)
-obs   <- obs[!is.na(obs$PCWD_FAO_MeteoSwiss), c("date", "year", "PCWD_FAO_MeteoSwiss")]
-stopifnot(all(diff(as.Date(obs$date)) == 1))     # one row per day, no gaps
-pcwd  <- obs$PCWD_FAO_MeteoSwiss
-pos   <- pcwd > 0
-reset <- c(FALSE, diff(pcwd) < -50)
-start <- pos & (c(TRUE, !pos[-length(pos)]) | reset)  # first day of every event
-id    <- ifelse(pos, cumsum(start), NA)
-ev    <- do.call(rbind, lapply(split(seq_along(id), id), function(i)
-  data.frame(len = length(i), peak_year = obs$year[i[which.max(pcwd[i])]])))
-stopifnot(any(ev$peak_year == obs_year), obs_region %in% dr$region)
-obs_line <- data.frame(region = obs_region, maxlen = max(ev$len[ev$peak_year == obs_year]),
-                       label  = sprintf("Observed %d (BER)", obs_year))   # BER: MeteoSwiss abbreviation of Bern-Zollikofen
-
 p_violin_r <- ggplot(dr, aes(period_lab, maxlen, fill = cols[period], colour = cols[period])) +
   geom_hline(data = ref_med_r, aes(yintercept = maxlen), colour = cols[["ref91-20"]],
              linetype = "dashed", linewidth = 0.6) +
-  geom_hline(data = obs_line, aes(yintercept = maxlen), colour = "black",
-             linetype = "dashed", linewidth = 0.6) +
   geom_violin(alpha = 0.45, linewidth = 0.6, width = 0.8, scale = "width", trim = TRUE) +
   geom_boxplot(width = 0.12, fill = "white", alpha = 1, linewidth = 0.5, outlier.shape = NA) +
-  # label after the violins, so the x axis is already discrete (0.5 = left edge of the panel)
-  geom_text(data = obs_line, aes(0.5, maxlen, label = label), inherit.aes = FALSE,
-            hjust = 0, vjust = -0.5, size = 3.2) +
   geom_text(data = n_val_r, aes(period_lab, 0, label = paste0("n = ", maxlen)),
             inherit.aes = FALSE, vjust = -0.5, size = 3.2, colour = "grey30") +
   # "free" only to draw the axes in every panel; the limits below keep the same scale in all panels
   facet_wrap(~region, ncol = 2, scales = "free") +
   scale_fill_identity() +
   scale_colour_identity() +
-  scale_y_continuous(limits = c(0, max(dr$maxlen, obs_line$maxlen) * 1.06),   # room for the label of the observed line
-                     breaks = seq(0, 360, by = 30),
+  scale_y_continuous(limits = c(0, max(dr$maxlen)), breaks = seq(0, 360, by = 30),
                      expand = expansion(mult = c(0, 0.03))) +
   labs(x = NULL, y = ylab) +
   theme_classic(base_size = 12) +
