@@ -5,7 +5,7 @@
 #   2. per period: median over the model chains, per cell
 # cells of the canton: cell centre inside the canton of Bern, swissBOUNDARIES3D 2026-01
 # (current boundary, without Moutier; R/canton_be.R); the canton boundary is drawn on every map
-# one shared binned colour scale, the same as in 15 and 93 (R/pcwd_colours.R); the figure is saved to figures/
+# one shared binned colour scale (R/pcwd_colours.R), the same in all PCWD maps (14, 14a, 15, 15a); the figure is saved to figures/
 
 library(here); library(ncdf4); library(terra); library(ggplot2)   # terra: needed by R/canton_be.R
 source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals)
