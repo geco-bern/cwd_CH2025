@@ -1,22 +1,17 @@
-# run 06_simulate_Rn_UBELIX.R and 07_apply_pcwd_UBELIX.R first (for the period in `periods` of `model`)
-# daily values of liquid water to the soil, PET and PCWD for the grid cell of Bern-Zollikofen,
-# for one exemplary placeholder year (`year_sel`) of GWL 3.0: one panel per variable
-# liquid water to the soil and PET are not saved by 07, so they are recomputed here for the cell
-# in the same way as in 07:
-#   liquid_to_soil: pr as snow on days with tas < temp_snow, cwd::simulate_snow() (rain + snow melt)
-#   PET:            cwd::pet(Rn, tas, patm), Priestley-Taylor with the simulated Rn of 06 and
-#                   air pressure from the elevation of the cell
-# PCWD is read from the output of 07; snow and PCWD depend on the previous days, so all 30 years
+# Plot daily liquid water to soil, PET and PCWD for grid cell of Bern-Zollikofen,
+# for one exemplary placeholder year (`year_sel`) of one model chain (`model`) and GWL 3.0: one panel per variable
+# liquid water to soil and PET are not saved by script 07, so they are recomputed here for the cell
+# PCWD is read from the output of script 07; snow and PCWD depend on the previous days, so all 30 years
 # are computed and the selected year is taken afterwards
-# the plot is shown and saved to figures/
+# outputs: figures/vars_daily_bern_<model>_<period>_year<year_sel>.jpg
 
 library(here)
 library(ncdf4)
-library(terra)                                    # needed by R/nc_grid_ch.R and for the elevation
+library(terra)                                    # needed by R/nc_grid_ch.R and for elevation
 library(ggplot2)
 source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals, n_days)
 
-# ---- 1. Settings ----------------------------------------------------------
+# Settings
 model     <- "clmcom-cclm4-cccma"
 site      <- "Bern-Zollikofen"
 site_E    <- 2601934                              # CH1903+ / LV95
@@ -24,13 +19,13 @@ site_N    <- 1204410
 year_sel  <- 15                                   # placeholder year 1-30 to plot
 temp_snow <- 0                                    # deg C: precipitation below this falls as snow (as in 07)
 
-# one row per period: label and line colour (GWL 3.0 dark red, as in 13_plot_pcwd_annmax.R)
+# one row per period: label and line colour
 periods <- data.frame(
   period = "gwl3.0",
-  label  = "GWL 3.0",
+  label  = "GWL 3.0 °C",
   col    = "#0072B2")
 
-# one row per variable (panel order); units of the daily values
+# one row per variable (panel order); units of daily values
 vars <- data.frame(
   var   = c("liquid_to_soil", "pet", "pcwd"),
   label = c("Liquid water to soil (mm day-1)", "PET (mm day-1)", "PCWD (mm)"))
@@ -41,7 +36,7 @@ var_file <- function(var, period) switch(var,
   rn   = here("data", "netradiation_sim", sprintf("grid_ch_rn_%s_%s.nc", model, period)),
   file.path(dir_grid, sprintf("ogd-climate-scenarios-ch2025-grid_ch_%s_%s_%s.nc", var, model, period)))
 
-# ---- 2. Daily values of the cell that contains the site -----------------------------
+# Daily values of the cell that contains the site
 iE <- which.min(abs(E_vals - site_E))             # all files: E x N (south to north) x time
 iN <- which.min(abs(N_vals - site_N))
 
@@ -71,7 +66,7 @@ read_cell <- function(file, var) {
   x
 }
 
-# all 30 years of one period: liquid water to the soil, PET (mm day-1) and PCWD (mm) per day
+# all 30 years of one period: liquid water to soil, PET (mm day-1) and PCWD (mm) per day
 read_period <- function(period) {
   tas <- read_cell(var_file("tas", period), "tas")
   pr  <- read_cell(var_file("pr", period), "pr")
@@ -86,7 +81,7 @@ read_period <- function(period) {
              pcwd           = read_cell(var_file("pcwd", period), "pcwd"))
 }
 
-# ---- 3. Daily values of the selected year -----------------------------------------
+# Daily values of selected year
 d <- do.call(rbind, lapply(seq_len(nrow(periods)), function(i) {
   x <- read_period(periods$period[i])
   x <- x[x$year == year_sel, ]                     # 365 days
@@ -99,7 +94,7 @@ d <- do.call(rbind, lapply(seq_len(nrow(periods)), function(i) {
 d$variable <- factor(d$variable, levels = vars$label)          # panel order as in vars
 d$period   <- factor(d$period, levels = periods$label)         # legend order as in periods
 
-# ---- 4. Plot ---------------------------------------------------------------
+# Plot
 p <- ggplot(d, aes(doy, value, colour = period)) +
   geom_hline(yintercept = 0, colour = "grey75", linewidth = 0.3) +
   geom_line(linewidth = 0.6) +
@@ -108,7 +103,7 @@ p <- ggplot(d, aes(doy, value, colour = period)) +
                      limits = c(1, 365), expand = expansion(add = 2)) +
   scale_colour_manual(values = setNames(periods$col, periods$label), name = NULL) +
   labs(title    = sprintf("Daily values at %s, %s, for an exemplary year", site, toupper(model)),
-       subtitle = sprintf(paste0("%s, placeholder year %d of %d for an exemplary year ",
+       subtitle = sprintf(paste0("%s, placeholder year %d of %d ",
                                  "(a simulated year, not a calendar year); grid cell E %d / N %d (LV95)"),
                           paste(periods$label, collapse = " and "), year_sel, n_years,
                           E_vals[iE], N_vals[iN]),
@@ -123,7 +118,7 @@ p <- ggplot(d, aes(doy, value, colour = period)) +
 
 print(p)
 
-# ---- 5. Save ---------------------------------------------------------------
+# Save
 dir.create(here("figures"), showWarnings = FALSE)
 ggsave(here("figures", sprintf("vars_daily_bern_%s_%s_year%02d.jpg", model,
                                paste(periods$period, collapse = "_"), year_sel)),

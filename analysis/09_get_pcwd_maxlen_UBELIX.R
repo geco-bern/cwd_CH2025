@@ -9,12 +9,14 @@
 #SBATCH --mem-per-cpu=8G
 #SBATCH --output=ubelix_logs/pcwd_maxlen_%A_%a.log
 
-# maximum length of a PCWD event within each year for every cell on the CH2025 1 km grid
-# from the event table of 07 (cwd::cwd()$inst): length = whole event (consecutive days with PCWD > 0),
-# each event is assigned to the year of its peak (idx_max_deficit), so an event crossing
-# 31 December is not split and can be longer than 365 days
-# cells in the domain without an event peaking in a year get 0, cells outside the domain stay NA
-# one array task per model chain and period; finished files are skipped, so resubmit after a timeout
+# Calculate maximum PCWD event length within each year for every cell on CH2025 1 km grid
+# from event table of script07 (cwd::cwd()$inst): length = whole event (consecutive days with PCWD > 0),
+# each event is assigned to year of its peak (idx_max_deficit)
+# event crossing 31 December is not split and can be longer than 365 days
+# cells in domain without event peaking in a year get 0, cells outside domain stay NA
+# one array task per model chain and period; finished files are skipped
+# outputs per model chain and period:
+#   data/pcwd_maxlen/grid_ch_pcwd_maxlen_<model>_<period>.nc      maximum PCWD event length ($pcwd_maxlen)
 
 library(here)
 library(terra)
@@ -23,10 +25,10 @@ source(here("R", "nc_grid_ch.R"))                 # grid layout, create_nc(), wr
 
 # Settings
 in_dir     <- here("data-raw", "CH2025", "DAILY_GRIDDED")
-chunk_rows <- 10                 # rows of the grid per chunk of the output file
+chunk_rows <- 10                 # rows of grid per chunk of the output file
 n_years    <- n_days / 365       # 30 years, 365_day calendar
 
-# model chain and period of this array task, taken from the file names (same order as 07)
+# Model chain and period of array task, taken from file names (same order as script 07)
 parts  <- strsplit(sub("\\.nc$", "", list.files(in_dir, pattern = "_tas_.*\\.nc$")), "_")
 task   <- parts[[as.integer(Sys.getenv("SLURM_ARRAY_TASK_ID", "1"))]]
 model  <- task[4]
@@ -44,36 +46,36 @@ if (file.exists(out_file)) {
   quit(save = "no")
 }
 
-# Inputs: event table, and the domain (cells with PCWD on day 1) from the daily file
+# Inputs: event table, domain (cells with PCWD on day 1) from daily file
 events    <- readRDS(ev_file)
 r_pcwd    <- rast(pcwd_file, subds = "pcwd")
 stopifnot(nlyr(r_pcwd) == n_days, ncol(r_pcwd) == length(E_vals), nrow(r_pcwd) == length(N_vals))
 in_domain <- !is.na(values(r_pcwd[[1]])[, 1])     # terra cell order, north first
 
-nc_in       <- nc_open(pcwd_file)                 # coordinates and method for the output file
+nc_in       <- nc_open(pcwd_file)                 # coordinates and method for output file
 lon         <- ncvar_get(nc_in, "lon")            # E x N
 lat         <- ncvar_get(nc_in, "lat")
 pcwd_method <- ncatt_get(nc_in, "pcwd", "method")$value
 nc_close(nc_in)
 
-# Maximum event length per cell and year of the event peak
+# Maximum event length per cell and year of event peak
 ann <- dplyr::summarise(
   dplyr::mutate(events, year = (idx_max_deficit - 1L) %/% 365L + 1L),
   maxlen = max(len), .by = c(E, N, year))
 
-# matrix: cells (terra order: row 1 = north) x years, 0 in the domain, NA outside
+# matrix: cells (terra order: row 1 = north) x years, 0 in domain, NA outside
 cell   <- (match(ann$N, rev(N_vals)) - 1L) * length(E_vals) + match(ann$E, E_vals)
 stopifnot(!anyNA(cell), in_domain[cell], ann$year %in% seq_len(n_years))
 maxlen <- matrix(NA_real_, nrow = length(in_domain), ncol = n_years)
 maxlen[in_domain, ] <- 0
 maxlen[cbind(cell, ann$year)] <- ann$maxlen
 
-# Years: CH2025 placeholder years 0001-0030 (365-day calendar, no Feb 29)
-# one time step per year, on its first day (same units and calendar as the daily files)
+# Years: CH2025 placeholder years 0001-0030 (365_day calendar, no Feb 29)
+# one time step per year, on its first day (same units and calendar as daily files)
 dim_year <- ncdim_def("time", "days since 1-1-1 00:00:00", (seq_len(n_years) - 1) * 365,
                       calendar = "365_day", longname = "time (first day of each year)")
 
-# Create the maximum event length NetCDF file and write the whole grid at once
+# Create maximum event length NetCDF file and write whole grid at once
 create_nc(tmp_file, "pcwd_maxlen", "days", "Maximum length of a potential cumulative water deficit event peaking in the year", dim_year,
           lon = lon, lat = lat,
           chunks   = c(length(E_vals), chunk_rows, n_years),   # one chunk = chunk_rows rows x all years

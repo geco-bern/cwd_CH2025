@@ -1,5 +1,5 @@
-# Biogeographical regions of Switzerland (FOEN, revision 2020) on the CH2025 1 km grid
-# for analyses of the PCWD results per region, e.g.
+# Biogeographical regions of Switzerland (FOEN, revision 2020) on CH2025 1 km grid
+# for analyses of PCWD results per region, e.g.
 #   r_max <- rast(here("data", "pcwd_annmax", "grid_ch_pcwd_annmax_<model>_<period>.nc"),
 #                 subds = "pcwd_annmax")
 #   zones <- biogeoregio_nc()                     # region of every grid cell, from data/biogeoregio/grid_ch_biogeoregio.nc
@@ -10,12 +10,12 @@
 bgr_url    <- "https://data.geo.admin.ch/ch.bafu.biogeographische_regionen/biogeographische_regionen/biogeographische_regionen_2056.shp.zip"
 bgr_sha256 <- "f3c0567d3ed460295981ba73028b1e283b7d9ab3e4b6c070c9fde38aa2acaaf0"
 
-# English names of regions 1-6 (the dataset only has German, French and Italian names)
+# English names of regions 1-6
 bgr_names <- c("Jura", "Central Plateau", "Northern Alps", "Western Central Alps",
                "Eastern Central Alps", "Southern Alps")
 
-# Read the 6 regions 
-# returns a SpatVector in LV95 with the columns id and name
+# Read regions
+# returns SpatVector in LV95 with columns id and name
 read_biogeoregio <- function(dir = here("data-raw", "biogeoregio")) {
   shp <- file.path(dir, "N2020_Revision_BiogeoRegion.shp")
 
@@ -29,14 +29,14 @@ read_biogeoregio <- function(dir = here("data-raw", "biogeoregio")) {
     unlink(zip_file)
   }
 
-  v <- aggregate(vect(shp), by = "RegionNumm")      # dissolves the subregions of each region
+  v <- aggregate(vect(shp), by = "RegionNumm")      # dissolves subregions of each region
   v <- v[order(v$RegionNumm), ]
   v$id   <- as.integer(v$RegionNumm)
   v$name <- bgr_names
   v[, c("id", "name")]
 }
 
-# Regions on the CH2025 1 km grid 
+# Regions on CH2025 1 km grid
 # template: a raster on the CH2025 grid (e.g. a PCWD file); default: the empty CH2025 grid
 # every cell takes the region that contains its centre; cells outside Switzerland are NA
 # returns a categorical SpatRaster with one layer "region"
@@ -48,7 +48,7 @@ biogeoregio_grid <- function(template = rast(nrows = 240, ncols = 370, xmin = 24
   setNames(z, "region")
 }
 
-# ---- Region file on the CH2025 1 km grid ----------------------------------------------
+# Region file on CH2025 1 km grid
 # reads the regions from file; creates the file first if it does not exist yet
 # (same layout as the PCWD files: E x N, N south to north, LV95; region 1-6, -1 outside Switzerland)
 # returns the same categorical SpatRaster as biogeoregio_grid()
@@ -90,9 +90,9 @@ biogeoregio_nc <- function(file = here("data", "biogeoregio", "grid_ch_biogeoreg
   setNames(z, "region")
 }
 
-# ---- Statistic per region ------------------------------------------------------------
-# r: raster on the CH2025 grid (e.g. annual maximum PCWD, one layer per year)
-# zones: output of biogeoregio_grid(); fun: a function name or function accepted by terra::zonal()
+# Statistic per region
+# r: raster on CH2025 grid (e.g. annual maximum PCWD, one layer per year)
+# zones: output of biogeoregio_grid() or biogeoregio_nc(); fun: a function name or function accepted by terra::zonal()
 # returns a long data frame: one row per region and layer, with the number of cells used
 # (region is a factor in the order of the region ids)
 by_region <- function(r, zones, fun = "mean") {

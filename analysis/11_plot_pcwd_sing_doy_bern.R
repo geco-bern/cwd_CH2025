@@ -1,6 +1,6 @@
-# daily PCWD against day of year for the grid cell of Bern, one GWL period of one model chain:
+# Plot daily PCWD against day of year for grid cell of Bern-Zollikofen, one period of one model chain:
 # one line per year, all years in grey except a few highlighted years in different colours
-# the plot is shown and saved to figures/
+# outputs: figures/pcwd_doy_bern_<model>_<period>_years.jpg
 
 library(here)
 library(ncdf4)
@@ -8,23 +8,23 @@ library(terra)                                    # needed by R/nc_grid_ch.R
 library(ggplot2)
 source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals, n_days)
 
-# ---- 1. Settings ----------------------------------------------------------
+# Settings
 model   <- "clmcom-cclm4-cccma"
-site    <- "Bern"
+site    <- "Bern-Zollikofen"
 site_E  <- 2601934                                # CH1903+ / LV95
 site_N  <- 1204410
 
 period  <- "gwl3.0"
 label   <- "GWL 3.0 °C"
 
-# highlighted years and their colours (Okabe-Ito palette, distinguishable with colour vision deficiency)
+# highlighted years and their colours 
 hl_years <- c(1, 5, 10, 15, 20, 25, 30)
 hl_cols  <- c("#E69F00", "#56B4E9", "#009E73", "#0072B2", "#D55E00", "#CC79A7", "#000000")
 col_other <- "grey80"                             # all other years
 
 pcwd_file <- here("data", "pcwd", sprintf("grid_ch_pcwd_%s_%s.nc", model, period))
 
-# ---- 2. Daily PCWD of the cell that contains the site --------------------------
+# Daily PCWD of the cell that contains the site
 iE <- which.min(abs(E_vals - site_E))             # E_vals, N_vals are cell centres
 iN <- which.min(abs(N_vals - site_N))
 n_years <- n_days / 365
@@ -43,7 +43,7 @@ series_cols <- c(setNames(hl_cols, paste("Year", hl_years)), "Other years" = col
 d$series <- ifelse(d$year %in% hl_years, paste("Year", d$year), "Other years")
 d$series <- factor(d$series, levels = names(series_cols))
 
-# ---- 3. Plot ---------------------------------------------------------------
+# Plot
 month_start <- cumsum(c(1, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30))   # doy of the 1st
 
 p <- ggplot(d, aes(doy, pcwd, colour = series, group = year)) +
@@ -63,7 +63,7 @@ p <- ggplot(d, aes(doy, pcwd, colour = series, group = year)) +
 
 print(p)
 
-# ---- 4. Save ---------------------------------------------------------------
+# Save
 dir.create(here("figures"), showWarnings = FALSE)
 ggsave(here("figures", sprintf("pcwd_doy_bern_%s_%s_years.jpg", model, period)),
        p, width = 10, height = 5.5, dpi = 300, bg = "white")

@@ -8,13 +8,14 @@
 #SBATCH --mem-per-cpu=6G
 #SBATCH --output=ubelix_logs/get_CH2025_%j.log
 
-# Download Climate CH2025 files via the STAC API into <working directory>/data-raw/CH2025/
-# DAILY_GRIDDED/ all netCDF files
-# DAILY_LOCAL/   all csv files of relevant stations to model radiation
-# Files already on disk are skipped
+# Download the Climate CH2025 files via the STAC API into <working directory>/data-raw/CH2025/
+#   DAILY_GRIDDED/  all NetCDF files (DAILY-GRIDDED)
+#   DAILY_LOCAL/    csv files (DAILY-LOCAL) of the stations used for the radiation models, and the station metadata
+# every file is checked against its sha256 checksum; files already on disk are skipped
+# outputs: data-raw/CH2025/DAILY_GRIDDED/, data-raw/CH2025/DAILY_LOCAL/
 
 library(jsonlite)
-options(timeout = 7200)     # seconds allowed per download (large files)
+options(timeout = 7200)     # seconds allowed per download
 
 stations <- c(
   "abo", "aig", "alt", "bas", "ber", "bus", "cdf", "cgi", "cha", "chu",
@@ -26,7 +27,7 @@ stations <- c(
   "zer"
 )
 
-# all file urls of a collection (the listing is split into pages)
+# all file urls of a collection. listing is split into pages
 list_urls <- function(collection) {
   url  <- paste0("https://data.geo.admin.ch/api/stac/v0.9/collections/ch.meteoschweiz.",
                  collection, "/items")
@@ -40,7 +41,7 @@ list_urls <- function(collection) {
   unname(urls)
 }
 
-# download to a .part file, keep it only if the checksum matches; returns the failed urls
+# download to .part file, keep it only if checksum matches; returns failed urls
 download_all <- function(urls, dir) {
   dir.create(dir, showWarnings = FALSE, recursive = TRUE)
   message(length(urls), " files for ", dir)

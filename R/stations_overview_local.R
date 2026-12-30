@@ -1,11 +1,8 @@
-# CH2025 stations: which variables are available at which station?
-#
-# read the station metadata
-# extend the per-variable station lists to every station
-# (one TRUE/FALSE column per variable)
-# draw a dot matrix of all stations (figure for the thesis appendix)
-# draw a map of all stations, highlighting the Rg model stations
-# draw the elevation of the Rg model stations
+# overview of the CH2025 stations
+#   dot matrix of the available variables at all stations (figure for the thesis appendix)
+#   map of all stations, Rg model stations highlighted
+#   elevation of the Rg model stations
+# outputs: figures/station_variable_availability.jpg, figures/station_map.jpg, figures/station_elevation_rg.jpg
 
 library(readr)
 library(dplyr)

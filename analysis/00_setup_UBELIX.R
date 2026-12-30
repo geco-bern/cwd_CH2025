@@ -1,4 +1,4 @@
-# installs all R packages needed to run the complete analysis (on UBELIX or locally)
+# Install all R packages needed to run the complete analysis (on UBELIX or locally)
 
 use_pkgs <- c(
   "here",                       # paths relative to the project root
@@ -6,7 +6,7 @@ use_pkgs <- c(
   "digest",                     # checksums of downloaded files
   "ncdf4",                      # NetCDF files
   "terra",                      # rasters and vectors
-  "meteoland",                  # clear-sky shortwave radiation
+  "meteoland",                  # shortwave radiation at the top of the atmosphere
   "ranger",                     # random forests for Rg and Rn
   "dplyr",                      # data handling
   "ggplot2",                    # figures
@@ -19,5 +19,5 @@ use_pkgs <- c(
 new_pkgs <- use_pkgs[!(use_pkgs %in% installed.packages()[, "Package"])]
 if (length(new_pkgs) > 0) install.packages(new_pkgs, repos = "https://cloud.r-project.org")
 
-# cwd R package for snow, PET and PCWD from GECO Bern
+# cwd R package for snow, PET and PCWD (Stocker, 2026)
 if (!requireNamespace("cwd", quietly = TRUE)) remotes::install_github("geco-bern/cwd")

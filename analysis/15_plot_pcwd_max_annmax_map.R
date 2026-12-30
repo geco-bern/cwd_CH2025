@@ -1,9 +1,8 @@
-# run 08_get_pcwd_annmax_UBELIX.R first to create the annual maximum PCWD grids
-# maps of the maximum annual maximum PCWD per grid cell, ensemble median over all model chains
-# (same as 14_plot_pcwd_mean_annmax_map.R, but the largest instead of the median annual maximum)
+# Map maximum annual maximum PCWD per grid cell, ensemble median over all model chains
+# (same as 14_plot_pcwd_median_annmax_map.R, but largest instead of the median annual maximum)
 #   1. per file (model chain x period): largest annual maximum PCWD of the 30 years, per cell
 #   2. per period: median over the model chains, per cell
-# one shared binned colour scale (R/pcwd_colours.R), the same in all PCWD maps; the figure is saved to figures/
+# outputs: figures/pcwd_annmax_max_map_ch.jpg
 
 library(here); library(ncdf4); library(ggplot2)
 source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals)
@@ -12,15 +11,15 @@ source(here("R", "pcwd_colours.R"))               # pcwd_bin(), scale_fill_pcwd(
 periods <- c("ref91-20" = "Reference\n1991-2020", "gwl1.5" = "GWL 1.5 °C", "gwl2.0" = "GWL 2.0 °C",
              "gwl2.5" = "GWL 2.5 °C", "gwl3.0" = "GWL 3.0 °C")
 
-# ---- 1. Ensemble median of the maximum maps (one value per cell and period) -----------
+# Ensemble median of maximum maps (one value per cell and period)
 files <- list.files(here("data", "pcwd_annmax"), pattern = "^grid_ch_pcwd_annmax_.*\\.nc$", full.names = TRUE)
 per   <- sapply(strsplit(sub("\\.nc$", "", basename(files)), "_"), `[`, 6)
 files <- files[per %in% names(periods)]; per <- per[per %in% names(periods)]
 if (length(files) == 0) stop("No annual maximum files in ", here("data", "pcwd_annmax"))
 print(table(per))                                 # 26 model chains per period (24 for GWL 3.0)
 
-# largest annual maximum of the 30 years per cell of one file (the files are small, so read at once);
-# cells outside the domain are NA on every year and stay NA
+# largest annual maximum of 30 years per cell of one file;
+# cells outside domain are NA on every year and stay NA
 cell_max <- function(f) {
   nc <- nc_open(f); on.exit(nc_close(nc))
   x  <- ncvar_get(nc, "pcwd_annmax", collapse_degen = FALSE)   # E x N x years
@@ -29,8 +28,8 @@ cell_max <- function(f) {
 res <- lapply(files, cell_max)
 ens <- lapply(split(res, per), function(r) apply(do.call(cbind, r), 1, median))   # median over the model chains
 
-# ---- 2. Long table, colour classes, panel letters -------------------------------
-xy <- expand.grid(x = E_vals, y = N_vals)           # cell order of the files (E fastest, N south to north)
+# Long table, colour classes, panel letters
+xy <- expand.grid(x = E_vals, y = N_vals)           # cell order of files (E fastest, N south to north)
 d  <- do.call(rbind, lapply(intersect(names(periods), names(ens)), function(p)
   data.frame(xy, period = p, pcwd = ens[[p]])))
 d  <- d[!is.na(d$pcwd), ]
@@ -41,10 +40,10 @@ d$bin <- pcwd_bin(d$pcwd)                          # colour classes of R/pcwd_co
 pan <- data.frame(period = factor(levels(d$period), levels = levels(d$period)))   # (a), (b), ... left to right
 pan$letter <- sprintf("(%s)", letters[seq_len(nrow(pan))])
 
-x_lim <- range(d$x) + c(-500, 500)                  # extent of the cells with data
+x_lim <- range(d$x) + c(-500, 500)                  # extent of cells with data
 y_lim <- range(d$y) + c(-500, 500)
 
-# ---- 3. Plot ---------------------------------------------------------------
+# Plot
 p <- ggplot(d, aes(x, y, fill = bin)) +
   geom_raster(show.legend = TRUE) +                  # TRUE: also show classes without cells
   geom_text(data = pan, aes(x_lim[1], y_lim[2], label = letter), inherit.aes = FALSE,
@@ -52,7 +51,6 @@ p <- ggplot(d, aes(x, y, fill = bin)) +
   facet_wrap(~period, nrow = 1) +
   coord_equal(xlim = x_lim, ylim = y_lim, expand = FALSE) +
   scale_fill_pcwd(d$bin, "Maximum annual maximum PCWD (mm)") +
-  # legend in one row below the maps (a vertical legend is taller than one row of maps)
   guides(fill = guide_legend(nrow = 1, title.position = "top", title.hjust = 0.5, label.position = "bottom",
                              keywidth = unit(1.5, "cm"), keyheight = unit(0.4, "cm"))) +
   theme_void(base_size = 12) +

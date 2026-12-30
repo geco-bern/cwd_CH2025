@@ -8,10 +8,14 @@
 #SBATCH --mem-per-cpu=2G
 #SBATCH --output=ubelix_logs/model_Rn_%j.log
 
-# Two step approach: first train one global radiation (Rg) random forest per model chain on the CH2025 daily local data,
-# then train one net radiation (Rn) random forest at four SwissMetNet stations on the Rg simulated by the step 1 models
+# Train the two-step random forest for net radiation (Rn)
+# step 1: one global radiation (Rg) random forest per model chain on the CH2025 DAILY-LOCAL data
+# step 2: one Rn random forest at four SwissMetNet stations on the Rg simulated by the step 1 models
+# both are evaluated with leave-one-station-out cross-validation (CV)
+# outputs: data/radiation_models/ (training subset, rg_model_rf_<chain>.rds, rn_model_rf.rds),
+#          tables/rg_*.csv and tables/rn_*.csv (CV errors), figures/rg_cv_*.jpg and figures/rn_cv_obs_vs_pred.jpg
 
-# Step 1: Train one Rg random forest per model chain on the CH2025 daily local data
+# Step 1: Train one Rg random forest per model chain on the CH2025 DAILY-LOCAL data
 
 library(here)
 library(dplyr)
@@ -32,7 +36,7 @@ fml          <- reformulate(x_vars, response = "rsds")
 for (d in c(dir_model, here("tables"), here("figures"))) dir.create(d, showWarnings = FALSE, recursive = TRUE)
 
 # Step 1.2: Helper functions
-# Reader for one CH2025 csv (table starts at the line "DATE;")
+# reader for one CH2025 csv (table starts at line "DATE;")
 read_ch2025 <- function(path) {
   lines <- readLines(path, encoding = "UTF-8", warn = FALSE)
   out   <- read.delim(text = lines[which(startsWith(lines, "DATE;"))[1]:length(lines)],
@@ -42,11 +46,11 @@ read_ch2025 <- function(path) {
   out
 }
 
-# Day of year on the 365_day calendar (Feb 29 takes Feb 28)
+# day of year on 365_day calendar (Feb 29 takes Feb 28)
 md_365  <- format(seq(as.Date("2025-01-01"), by = "day", length.out = 365), "%m-%d")
 doy_365 <- function(date) match(sub("02-29", "02-28", format(date, "%m-%d")), md_365)
 
-# Join Rsw-cc of the station by day of year
+# join Rsw-cc of station by day of year
 add_rsw <- function(d) {
   rsw <- bind_rows(lapply(unique(d$station), function(s) {
     x <- read.csv(file.path(dir_in_rsw, paste0("meteoland_", tolower(s), "_rswcc.csv")))
@@ -58,7 +62,7 @@ add_rsw <- function(d) {
   d
 }
 
-# Random forest; min = 0 clips Rg predictions (Rn can be negative)
+# random forest; min = 0 clips Rg predictions (Rn can be negative)
 fit_rf <- function(d, formula) {
   set.seed(seed)
   ranger::ranger(formula, data = d, num.trees = n_trees, num.threads = n_threads)
@@ -67,7 +71,7 @@ predict_rf <- function(fit, newdata, min = -Inf) {
   pmax(predict(fit, newdata, num.threads = n_threads)$predictions, min)
 }
 
-# Error table of columns obs and pred, grouped by ..., written to tables/[name].csv
+# error table of columns obs and pred, grouped by ..., written to tables/[name].csv
 save_summ <- function(d, name, ...) {
   out <- d |> group_by(...) |>
     summarise(MAE = mean(abs(pred - obs)), RMSE = sqrt(mean((pred - obs)^2)), Bias = mean(pred - obs),
@@ -76,7 +80,7 @@ save_summ <- function(d, name, ...) {
   invisible(out)
 }
 
-# Figures
+# figures
 save_fig <- function(name, p, width = 6, height = 6) {
   ggsave(here("figures", paste0(name, ".jpg")), p + theme_bw(), width = width, height = height, dpi = 200)
 }
@@ -111,7 +115,7 @@ build_training <- function(inv) {
   }))
 }
 
-# Rebuilt if stations are missing or n_per_group changed
+# rebuilt if stations are missing or n_per_group changed
 train <- if (file.exists(file_train)) readRDS(file_train)
 if (is.null(train) || !all(unique(inv$station) %in% train$station) ||
     !identical(attr(train, "n_per_group"), n_per_group)) {
@@ -178,10 +182,10 @@ fml_rn       <- reformulate(x_vars_rn, response = "rn")
 dir.create(dir_in_smn, showWarnings = FALSE, recursive = TRUE)
 stopifnot(smn_stations %in% train$station)
 
-# Step 2.2: Download (if missing) and read the historical daily csv of the four stations, derive observed Rn
+# Step 2.2: Download and read historical daily csv of the four stations, derive observed Rn
 # Rn = global radiation (gre000d0) - reflected shortwave (osr000d0)
 #      + incoming longwave (oli000d0) - outgoing longwave (olo000d0)   (all in W m-2, daily means)
-# Elevation comes from the training data, the four stations are all Rg model stations
+# elevation comes from training data, the four stations are all Rg model stations
 read_smn <- function(s) {
   f <- file.path(dir_in_smn, paste0("ogd-smn_", tolower(s), "_d_historical.csv"))
   if (!file.exists(f)) {

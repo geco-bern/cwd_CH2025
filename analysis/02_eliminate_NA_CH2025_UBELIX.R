@@ -8,12 +8,12 @@
 #SBATCH --mem-per-cpu=4G
 #SBATCH --output=ubelix_logs/eliminate_NA_CH2025_%j.log
 
-# Fill missing values in all DAILY_GRIDDED files with monthly means
-# Cells that are NA on every day (outside Switzerland) are ignored.
-# Original netCDF files are overwritten.
-# One report per file (one row per year) stored under tables/qc_na_filled_gridded/.
-# Report files also mark finished files: files with a report are skipped when the job is resubmitted.
-# Combined report of all files stored under tables/qc_na_filled_gridded.csv
+# Fill missing values in all DAILY-GRIDDED files with monthly means
+# cells that are NA on every day (outside Switzerland) are ignored
+# original NetCDF files are overwritten
+# one report per file; files with a report are skipped when job is resubmitted
+# outputs: filled files in data-raw/CH2025/DAILY_GRIDDED/, reports per file in tables/qc_na_filled_gridded/,
+#          combined report of all files in tables/qc_na_filled_gridded.csv
 
 library(ncdf4)
 library(parallel)
@@ -25,7 +25,7 @@ dir.create(dir_qc, showWarnings = FALSE, recursive = TRUE)
 
 qc_file <- function(path) file.path(dir_qc, paste0(basename(path), ".csv"))
 
-# month of a day of the year (1..365, calendar "365_day")
+# month of a day of the year
 month_end    <- cumsum(c(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31))
 doy_to_month <- function(doy) findInterval(doy - 1, month_end) + 1
 
@@ -35,12 +35,12 @@ read_days <- function(nc, var, t0, n) {
   matrix(x, ncol = n)
 }
 
-# check and fill one file, write its report (one row per year)
+# check and fill one file, write its report
 fill_file <- function(path) {
   var <- strsplit(basename(path), "_")[[1]][3]
   nc  <- nc_open(path)
 
-  # time axis: "days since 1-1-1", calendar "365_day" -> year 1, 2, ...
+  # time axis
   tvals <- ncvar_get(nc, "time")
   stopifnot(identical(ncatt_get(nc, "time", "calendar")$value, "365_day"), !is.unsorted(tvals))
   year  <- tvals %/% 365 + 1
@@ -76,7 +76,7 @@ fill_file <- function(path) {
   na_found <- colSums(n_na[domain, , drop = FALSE])
   replaced <- numeric(length(years))
 
-  # pass 2: fill a copy, which replaces the original once it is complete
+  # pass 2: fill a copy, replaces the original once it is complete
   if (sum(na_found) > 0) {
     clim <- clim_sum / clim_n                  # NaN where a month never has data
     clim[clim_n == 0] <- NA

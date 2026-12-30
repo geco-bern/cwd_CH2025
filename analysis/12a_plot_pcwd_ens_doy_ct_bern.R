@@ -1,5 +1,4 @@
-# run 07_apply_pcwd_UBELIX.R first
-# daily PCWD against day of year for the canton of Bern, model chain ensemble:
+# Plot the daily PCWD against day of year for the canton of Bern, model chain ensemble:
 #   1. per model chain, period and day: mean PCWD over all cells of the canton
 #      (cell centre inside the canton of Bern, swissBOUNDARIES3D 2026-01, R/canton_be.R;
 #      cells without data, e.g. lakes, are not counted)
@@ -15,7 +14,8 @@
 # then the model reference period and GWL 1.5 to 3.0; the other panels also show the median of
 # the model reference period (dashed), all panels the observed PCWD of 2026 at the station (dotted)
 # note: the observations are from one station, not a mean over the canton
-# the daily canton mean per model chain and year is saved to tables/, the figure to figures/
+# outputs: tables/pcwd_doy_ct_be_chain_years.rds (daily canton mean per model chain and year),
+#          figures/pcwd_doy_ct_be_ensemble_all.jpg
 
 library(here)
 library(ncdf4)
@@ -25,16 +25,16 @@ library(parallel)
 source(here("R", "nc_grid_ch.R"))                 # grid layout (E_vals, N_vals, n_days)
 source(here("R", "canton_be.R"))                  # in_canton_be()
 
-# ---- 1. Settings ----------------------------------------------------------
+# Settings
 region  <- "canton of Bern"
 n_cores <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1"))
 
 periods <- c("ref91-20", "gwl1.5", "gwl2.0", "gwl2.5", "gwl3.0")
-labels  <- c("ref91-20" = "Reference 1991-2020 (CH2025 Grid)",
-             "gwl1.5"   = "GWL 1.5 °C (CH2025 Grid)",
-             "gwl2.0"   = "GWL 2.0 °C (CH2025 Grid)",
-             "gwl2.5"   = "GWL 2.5 °C (CH2025 Grid)",
-             "gwl3.0"   = "GWL 3.0 °C (CH2025 Grid)")
+labels  <- c("ref91-20" = "Reference 1991-2020 (CH2025 grid)",
+             "gwl1.5"   = "GWL 1.5 °C (CH2025 grid)",
+             "gwl2.0"   = "GWL 2.0 °C (CH2025 grid)",
+             "gwl2.5"   = "GWL 2.5 °C (CH2025 grid)",
+             "gwl3.0"   = "GWL 3.0 °C (CH2025 grid)")
 cols    <- c("ref91-20" = "grey55",               # reference grey, GWLs yellow to dark red
              "gwl1.5"   = "#d4a537",              # (as in 13_plot_pcwd_annmax.R)
              "gwl2.0"   = "#e07b39",
@@ -50,7 +50,7 @@ obs_per   <- "obs91-20"                           # id of the top panel
 obs_strip <- sprintf("Observed 1991-2020 (station %s)", obs_site)
 col_obs   <- "#2b5c8a"                            # blue, apart from the grey-to-red model periods
 
-# ---- 2. Inventory of the PCWD files: grid_ch_pcwd_<model chain>_<period>.nc ---------
+# Inventory of the PCWD files: grid_ch_pcwd_<model chain>_<period>.nc
 pcwd_dir <- here("data", "pcwd")
 files    <- list.files(pcwd_dir, pattern = "^grid_ch_pcwd_.*\\.nc$", full.names = TRUE)
 parts    <- do.call(rbind, strsplit(sub("\\.nc$", "", basename(files)), "_"))
@@ -58,7 +58,7 @@ inv      <- data.frame(path = files, chain = parts[, 4], period = parts[, 5])
 inv      <- inv[inv$period %in% periods, ]
 print(table(inv$period))                          # 26 model chains per period (24 for GWL 3.0)
 
-# ---- 3. Daily mean PCWD over the canton, per model chain and period (all 30 years) ----
+# Daily mean PCWD over the canton, per model chain and period (all 30 years)
 # only the bounding box of the canton is read, one year (365 days = one chunk of the files)
 # at a time, so a file never has to fit into memory as a whole
 in_be <- matrix(in_canton_be(), nrow = length(E_vals))   # E x N (south to north), as in the files
@@ -90,7 +90,7 @@ chains <- do.call(rbind, res)
 dir.create(here("tables"), showWarnings = FALSE)
 saveRDS(chains, here("tables", "pcwd_doy_ct_be_chain_years.rds"))     # ~1.4 million rows, too big for csv
 
-# ---- 4. Statistics over all years of all model chains, per period and day of year ----
+# Statistics over all years of all model chains, per period and day of year
 doy_stats <- function(x)                          # x: data frame with period, doy, pcwd of one day
   data.frame(period = x$period[1], doy = x$doy[1],
              median = median(x$pcwd),
@@ -102,7 +102,7 @@ doy_stats <- function(x)                          # x: data frame with period, d
 ens <- do.call(rbind, lapply(split(chains, list(chains$period, chains$doy), drop = TRUE), doy_stats))
 ens_ref <- ens[ens$period == "ref91-20", ]
 
-# ---- 4b. Observed PCWD at the station (MeteoSwiss FAO PET) ----------------------------
+# Observed PCWD at the station (MeteoSwiss FAO PET)
 md_365      <- format(seq(as.Date("2025-01-01"), by = "day", length.out = 365), "%m-%d")
 obs_all     <- read.csv(obs_file)
 obs_all     <- data.frame(year = obs_all$year, date = obs_all$date,
@@ -125,7 +125,7 @@ obs_lab <- sprintf("Observed %d at %s (until %d %s)", obs_year, obs_site,
 
 y_max <- max(ens$vmax, obs$pcwd)                  # same y axis in all panels
 
-# ---- 5. All periods stacked in one figure ----------------------------------------
+# All periods stacked in one figure
 month_start <- cumsum(c(1, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30))   # doy of the 1st
 dir.create(here("figures"), showWarnings = FALSE)
 

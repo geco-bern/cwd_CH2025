@@ -9,9 +9,11 @@
 #SBATCH --mem-per-cpu=2G
 #SBATCH --output=ubelix_logs/simulate_Rn_%A_%a.log
 
-# Applies the two-step random forest on the CH2025 daily grid:
-# Tmin, Tmax, Prec, Rsw-cc, elevation -> Rg (step 1) -> Rn (step 2), written to one NetCDF file
-# One array task per model chain and period; finished files are skipped
+# Simulate daily net radiation (Rn) on the CH2025 1 km grid with the two-step random forest of script 05
+# Tmin, Tmax, Prec, Rsw-cc, elevation -> Rg (step 1, model of the chain) -> Rn (step 2, one model for all chains)
+# one array task per model chain and period; finished files are skipped
+# outputs per model chain and period:
+#   data/netradiation_sim/grid_ch_rn_<model>_<period>.nc      daily Rn ($rn)
 
 library(here)
 library(terra)
@@ -23,10 +25,10 @@ source(here("R", "nc_grid_ch.R"))                 # grid layout, n_days, create_
 in_dir     <- here("data-raw", "CH2025", "DAILY_GRIDDED")
 out_dir    <- here("data", "netradiation_sim")
 dir_model  <- here("data", "radiation_models")
-block_rows <- 10                                  # rows of the grid processed at once
+block_rows <- 10                                  # rows of grid processed at once
 n_threads  <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1"))
 
-# Model chain and period of this array task, taken from the file names
+# Model chain and period of array task, taken from file names
 parts  <- strsplit(sub("\\.nc$", "", list.files(in_dir, pattern = "_tasmin_.*\\.nc$")), "_")
 task   <- parts[[as.integer(Sys.getenv("SLURM_ARRAY_TASK_ID", "1"))]]
 model  <- task[4]
@@ -66,17 +68,17 @@ process_block <- function(s) {
   idx    <- which(!is.na(v$tasmin[, 1]))          # cells with data
   elev   <- rep(elv_vals[(s - 1) * ncol(r$tasmin) + idx], times = 365)
 
-  # One year (365 days) at a time to keep the data frame small; every year starts on
-  # day 1 of the 365_day calendar, so the year's days match the 365 Rsw-cc layers
+  # one year (365 days) at a time to keep data frame small; every year starts on
+  # day 1 of 365_day calendar, so year's days match 365 Rsw-cc layers
   for (y in seq(0, n_days - 1, by = 365)) {
     days <- y + 1:365
     d  <- data.frame(lapply(v[c("tasmin", "tasmax", "pr")], function(m) as.vector(m[idx, days])),
                      rsw_cc = as.vector(v$rsw_cc[idx, ]), elev = elev)
     ok <- complete.cases(d)
     d  <- d[ok, ]
-    # Step 1: Rg with the model of this chain (clipped at 0, as in 05_model_Rn_UBELIX.R)
+    # step 1: Rg with the model of this chain (clipped at 0, as in 05)
     d$rg <- pmax(predict(rg_model, d, num.threads = n_threads)$predictions, 0)
-    # Step 2: Rn (one model for all chains)
+    # step 2: Rn (one model for all chains)
     rn <- rep(NA_real_, length(ok))
     rn[ok] <- predict(rn_model, d, num.threads = n_threads)$predictions
     rn_blk[idx, days] <- rn
@@ -84,7 +86,7 @@ process_block <- function(s) {
   rn_blk
 }
 
-# Create the Rn NetCDF file, coordinates taken from the tasmin input
+# Create the Rn NetCDF file, coordinates taken from tasmin input
 nc_ll <- nc_open(nc_path("tasmin"))
 create_nc(tmp_file, "rn", "W m-2", "Daily mean net radiation", dim_time,
           lon = ncvar_get(nc_ll, "lon"), lat = ncvar_get(nc_ll, "lat"),

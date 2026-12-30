@@ -1,8 +1,8 @@
-# Shared binned colour scale for PCWD maps (mm), so that the same value has the same colour in every figure
+# Shared binned colour scale for PCWD maps (mm), so that same value has same colour in every figure
 # (14, 14a, 15 and 15a in analysis/)
 #   d$bin <- pcwd_bin(d$pcwd)                     # colour class of every cell
 #   ... + scale_fill_pcwd(d$bin, "PCWD (mm)")
-# the legend shows the classes from 0 up to the class of the largest value
+# legend shows classes from 0 up to the class of the largest value
 # needs: library(ggplot2)
 
 pcwd_breaks <- c(0, 1, 2, 5, 10, 20, 30, 50, 75, 100, 150, 200, 300, 400, 600, Inf)
@@ -11,13 +11,13 @@ pcwd_cols   <- c(hcl.colors(14, "YlOrRd", rev = TRUE),   # 0 - 600 mm, light yel
 pcwd_labels <- c(paste(head(pcwd_breaks, -2), "-", pcwd_breaks[2:(length(pcwd_breaks) - 1)]),
                  paste(">", pcwd_breaks[length(pcwd_breaks) - 1]))
 
-# colour class of every value; the levels end with the class of the largest value
+# colour class of every value; levels end with class of the largest value
 pcwd_bin <- function(v) {
   b <- cut(v, pcwd_breaks, include.lowest = TRUE)
   factor(b, levels = levels(b)[seq_len(max(as.integer(b), na.rm = TRUE))])
 }
 
-# fill scale for the output of pcwd_bin(); classes without cells are shown in the legend as well
+# fill scale for the output of pcwd_bin(); classes without cells are shown in legend as well
 scale_fill_pcwd <- function(bin, name = "PCWD (mm)") {
   k <- nlevels(bin)
   scale_fill_manual(values = setNames(pcwd_cols[seq_len(k)], levels(bin)),

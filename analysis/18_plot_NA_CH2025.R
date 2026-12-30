@@ -1,12 +1,12 @@
-# run 02_eliminate_NA_CH2025_UBELIX.R first to create tables/qc_na_filled_gridded.csv
-# heatmap of the number of replaced values (n_replaced) per model chain and year,
-# one figure per variable with one panel per GWL; the plots are shown and saved to figures/
-# white = no values replaced, grey = no file for this model chain and GWL
+# Plot number of missing values replaced in 02 (n_replaced in tables/qc_na_filled_gridded.csv)
+# as heatmap per model chain and year, one figure per variable with one panel per period
+# white = no values replaced, grey = no file for model chain and period
+# outputs: figures/qc_na_filled_gridded_<variable>.jpg
 
 library(here)
 library(ggplot2)
 
-# ---- 1. Settings ----------------------------------------------------------
+# Settings
 gwls   <- c("ref91-20", "gwl1.5", "gwl2.0", "gwl2.5", "gwl3.0")   # panel order, left to right
 labels <- c("ref91-20" = "Reference 1991-2020",
             "gwl1.5"   = "GWL 1.5 °C",
@@ -15,13 +15,13 @@ labels <- c("ref91-20" = "Reference 1991-2020",
             "gwl3.0"   = "GWL 3.0 °C")
 vars   <- c("tas", "tasmin", "tasmax", "pr")                       # panel order, top to bottom
 
-# ---- 2. Read the report ------------------------------------------------------
+# Read the report
 qc <- read.csv(here("tables", "qc_na_filled_gridded.csv"))
 
 # file name: ogd-climate-scenarios-ch2025-grid_ch_<variable>_<model chain>_<gwl>.nc
 qc$chain <- sapply(strsplit(qc$file, "_"), `[`, 4)
 
-# every combination of model chain, variable, GWL and year, so missing files show up as NA
+# every combination of model chain, variable, period and year, so missing files show up as NA
 all <- expand.grid(chain = unique(qc$chain), variable = vars, gwl = gwls,
                    year = sort(unique(qc$year)), stringsAsFactors = FALSE)
 d <- merge(all, qc[, c("chain", "variable", "gwl", "year", "n_replaced")], all.x = TRUE)
@@ -33,13 +33,13 @@ d$chain <- factor(d$chain, levels = rev(chains[order(gcm, chains)]))   # first c
 d$variable <- factor(d$variable, levels = vars)
 d$gwl      <- factor(d$gwl, levels = gwls, labels = labels[gwls])
 
-# ---- 3. Summary in the console ------------------------------------------------
+# Summary in console
 s <- aggregate(n_replaced ~ chain + variable, data = d[!is.na(d$n_replaced), ],
                FUN = function(x) c(total = sum(x), min_year = min(x), max_year = max(x)))
 s <- do.call(data.frame, s)
 print(s[s$n_replaced.total > 0, ], row.names = FALSE)
 
-# ---- 4. Plot and save, one figure per variable ---------------------------------
+# Plot and save, one figure per variable
 dir.create(here("figures"), showWarnings = FALSE)
 
 for (v in vars) {

@@ -7,13 +7,15 @@
 #SBATCH --mem-per-cpu=8G
 #SBATCH --output=ubelix_logs/calc_rsw-cc_%j.log
 
-## Calculate daily potential shortwave radiation (Rsw-cc) for the CH2025 stations (1) and grid (2)
+# Calculate daily shortwave radiation at top of atmosphere (Rsw-cc) for CH2025 stations
+# and grid with meteoland, on a flat surface, for 365 days of the year
+# outputs: data/rsw-cc/meteoland_<station>_rswcc.csv, data/rsw-cc/meteoland_grid_ch_rswcc.nc
 
 library(meteoland)
 library(terra)
 library(ncdf4)
 
-# 1. Calculate daily potential shortwave radiation (Rsw-cc) for the CH2025 stations 
+# Rsw-cc for the CH2025 stations
 
 dir_in  <- file.path("data-raw", "CH2025", "DAILY_LOCAL")
 dir_out <- file.path("data", "rsw-cc")
@@ -34,7 +36,7 @@ meta <- read.csv(file.path(dir_in, "ogd-climate-scenarios-ch2025_meta_stations.c
                  sep = ";", fileEncoding = "UTF-8-BOM")
 meta <- meta[match(toupper(stations), meta$station_abbr), ]
 
-# daily potential shortwave radiation (rsw-cc) in W m-2 for 365 days, flat surface
+# daily shortwave radiation at top of atmosphere (Rsw-cc) in W m-2 for 365 days, flat surface
 d     <- seq(as.Date("2025-01-01"), by = "day", length.out = 365)
 J     <- radiation_dateStringToJulianDays(format(d, "%Y-%m-%d"))
 delta <- vapply(J, radiation_solarDeclination, numeric(1))
@@ -56,7 +58,7 @@ for (i in seq_along(stations)) {
             row.names = FALSE)
 }
 
-# 2. rsw-cc on the CH2025 1 km grid: meteoland_grid_ch_rswcc.nc
+# Rsw-cc on CH2025 1 km grid
 
 source(file.path("R", "nc_grid_ch.R"))               # grid layout, create_nc()
 
@@ -73,11 +75,11 @@ rsw_grid[with_data, ] <- t(vapply(lat[with_data], calc_rsw_cc, numeric(365)))
 
 file_rsw <- file.path(dir_out, "meteoland_grid_ch_rswcc.nc")
 create_nc(file_rsw, "rsw_cc", "W m-2",
-          "Daily potential shortwave radiation on a flat surface (Rsw-cc)", dim_doy,
+          "Daily shortwave radiation at the top of the atmosphere on a flat surface (Rsw-cc)", dim_doy,
           lon = lon, lat = lat,
           var_atts  = list(method = "meteoland::radiation_potentialRadiation, slope 0, aspect 0, latitude of each cell"),
-          glob_atts = list(title = "Daily potential shortwave radiation (Rsw-cc) on the CH2025 1 km grid"),
-          source    = "analysis/03_ubelix_calc_rsw-cc.R")
+          glob_atts = list(title = "Daily shortwave radiation at the top of the atmosphere (Rsw-cc) on the CH2025 1 km grid"),
+          source    = "analysis/03_calc_rsw-cc_UBELIX.R")
 nc <- nc_open(file_rsw, write = TRUE)
 ncvar_put(nc, "rsw_cc", array(rsw_grid, dim = c(dim(lat), 365)))
 nc_close(nc)

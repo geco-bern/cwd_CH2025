@@ -4,7 +4,7 @@
 .Ruserdata
 
 
-# unneeded logs of SLURM scripts
+# logs of SLURM scripts
 *.log
 
 # large climate data (download described in analysis .R files where applicable)
